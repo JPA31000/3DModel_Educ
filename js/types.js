@@ -104,8 +104,24 @@
   const ajouter = (cle, nom, groupe, methode, proto, pos) => { TYPES[cle] = { cle, nom, groupe, methode, proto, pos }; };
   for (const k in SOLIDES) ajouter(k, SOLIDES[k].nom, 'Solides', 'Solides et opérations booléennes', solide(k));
   ajouter('revolution', 'Révolution', 'Courbes', 'Courbes NURBS', atelier('nurbs'));
-  ajouter('polygone', 'Polygones', 'Maillage', 'Maillage polygonal', atelier('polygone'));
-  ajouter('subdivision', 'Subdivision', 'Maillage', 'Subdivision de surface', atelier('subdivision'));
+  /* Polygones et Subdivision : la forme se modifie en mode Édition (Tab), comme dans Blender.
+     Hors du mode Édition, l'élément se déplace comme les autres ; la subdivision montre sa cage en bleu. */
+  const editable = (id, sub) => {
+    const a = atelier(id), p = Object.create(a);
+    p.editable = true;
+    p.decor = sub ? function () { return { fantomes: [{ seg: ME.Cage.aretes(this.etat.cage), c: [0.04, 0.42, 0.49, 0.55] }] }; } : undefined;
+    p.clic = undefined; p.poigneeDebut = undefined; p.poigneeGlisse = undefined; p.poigneeFin = undefined;
+    p.panneau = function (el, ui) {
+      const g = this.etat.cage;
+      ui.note(el, 'Une pièce faite de <b>sommets</b>, d’<b>arêtes</b> et de <b>faces</b>. Pour la modifier, passe en <b>mode Édition</b> : touche <b>Tab</b>, ou le bouton ci-dessous.' + (sub ? ' Le fil bleu est la <b>cage</b> ; la forme lisse la suit.' : ''));
+      ui.info(el, g.v.length + ' sommets · ' + g.f.length + ' faces');
+      ui.boutons(el, [['Éditer le maillage · Tab', () => ME.app.editer(), { fort: true }]]);
+      if (sub) ui.curseur(el, { nom: 'Niveau de subdivision', obj: this.etat, cle: 'niveau', min: 0, max: 3, pas: 1, aide: 'À chaque niveau, chaque face est recoupée en 4 et les angles sont adoucis.' });
+    };
+    return p;
+  };
+  ajouter('polygone', 'Polygones', 'Maillage', 'Maillage polygonal', editable('polygone', false));
+  ajouter('subdivision', 'Subdivision', 'Maillage', 'Subdivision de surface', editable('subdivision', true));
   ajouter('boules', 'Boules', 'Implicite', 'Surfaces implicites', prereglage('implicite', e => { e.mode = 'boules'; }));
   ajouter('gyroide', 'Gyroïde', 'Implicite', 'Surfaces implicites', prereglage('implicite', e => { e.mode = 'gyroide'; e.res = 28; }));
   ajouter('voxels', 'Voxels', 'Volumique', 'Modélisation volumique (voxels)', atelier('voxels'));

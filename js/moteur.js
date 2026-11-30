@@ -90,7 +90,7 @@ void main(){ vec2 d=gl_PointCoord-0.5; float r=length(d); if(r>0.5) discard;
     const pM = programme(gl, VS_MAILLE, FS_MAILLE), pT = programme(gl, VS_TRAIT, FS_TRAIT), pP = programme(gl, VS_POINT, FS_POINT);
     const tampon = () => ({ b: gl.createBuffer(), n: 0 });
     const T = { mP: tampon(), mN: tampon(), mC: tampon(), plP: tampon(), plC: tampon(), plqP: tampon(), plqC: tampon(),
-      trP: tampon(), trC: tampon(), tfP: tampon(), tfC: tampon(), poP: tampon(), poC: tampon(), poT: tampon() };
+      trP: tampon(), trC: tampon(), tfP: tampon(), tfC: tampon(), poP: tampon(), poC: tampon(), poT: tampon(), pfP: tampon(), pfC: tampon(), pfT: tampon() };
     const charger = (t, donnees, pas) => { gl.bindBuffer(gl.ARRAY_BUFFER, t.b); gl.bufferData(gl.ARRAY_BUFFER, donnees, gl.DYNAMIC_DRAW); t.n = donnees.length / pas; };
 
     /* Une fenêtre : r = [x, y, largeur, hauteur] en fractions du canevas ; ortho = null (perspective)
@@ -139,6 +139,12 @@ void main(){ vec2 d=gl_PointCoord-0.5; float r=length(d); if(r>0.5) discard;
     vue.traits = (pos, col) => { charger(T.trP, pos, 3); charger(T.trC, col, 4); sale = true; };
     /* traits « fins » : cachés par la pièce (arêtes du maillage) */
     vue.traitsFins = (pos, col) => { charger(T.tfP, pos, 3); charger(T.tfC, col, 4); sale = true; };
+    /* points « fins » : des pastilles cachées par la pièce (sommets du mode Édition), jamais cliquables */
+    vue.pointsFins = liste => {
+      const p = new Float32Array(liste.length * 3), c = new Float32Array(liste.length * 4), t = new Float32Array(liste.length);
+      liste.forEach((h, i) => { p.set(h.p, i * 3); c.set(h.c, i * 4); t[i] = (h.t || 7) * (window.devicePixelRatio || 1); });
+      charger(T.pfP, p, 3); charger(T.pfC, c, 4); charger(T.pfT, t, 1); sale = true;
+    };
     vue.definirPoignees = liste => {
       vue.poignees = liste;
       const p = new Float32Array(liste.length * 3), c = new Float32Array(liste.length * 4), t = new Float32Array(liste.length);
@@ -228,6 +234,12 @@ void main(){ vec2 d=gl_PointCoord-0.5; float r=length(d); if(r>0.5) discard;
         gl.disable(gl.POLYGON_OFFSET_FILL);
       }
       dessinerTraits(T.tfP, T.tfC, gl.LINES, m, f.plan);
+      if (T.pfP.n) {
+        gl.useProgram(pP); gl.uniformMatrix4fv(gl.getUniformLocation(pP, 'uM'), false, m);
+        attr(pP, 'aP', T.pfP, 3); attr(pP, 'aC', T.pfC, 4); attr(pP, 'aT', T.pfT, 1);
+        gl.drawArrays(gl.POINTS, 0, T.pfP.n);
+        gl.disableVertexAttribArray(gl.getAttribLocation(pP, 'aT'));
+      }
       gl.disable(gl.DEPTH_TEST);
       dessinerTraits(T.trP, T.trC, gl.LINES, m);
       if (T.poP.n) {

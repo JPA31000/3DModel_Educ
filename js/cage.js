@@ -97,8 +97,36 @@
   G.trianguler = function (g) {
     const v = [], f = [], triFace = [];
     for (const p of g.v) v.push(p[0], p[1], p[2]);
-    g.f.forEach((face, fi) => { for (let i = 1; i < face.length - 1; i++) { f.push(face[0], face[i], face[i + 1]); triFace.push(fi); } });
+    g.f.forEach((face, fi) => { for (const t of G.decouper(g, face)) { f.push(t[0], t[1], t[2]); triFace.push(fi); } });
     return { v, f, triFace };
+  };
+  /* Une face → des triangles. Face convexe : en éventail. Face creuse (en L, en U… après un couteau ou une
+     dissolution) : on « coupe les oreilles » une à une, dans le plan de la face, pour ne jamais déborder. */
+  G.decouper = function (g, face) {
+    const n = face.length; if (n === 3) return [face];
+    const N = [0, 0, 0];
+    for (let i = 0; i < n; i++) { const a = g.v[face[i]], b = g.v[face[(i + 1) % n]]; N[0] += (a[1] - b[1]) * (a[2] + b[2]); N[1] += (a[2] - b[2]) * (a[0] + b[0]); N[2] += (a[0] - b[0]) * (a[1] + b[1]); }
+    const ax = Math.abs(N[0]) > Math.abs(N[1]) ? (Math.abs(N[0]) > Math.abs(N[2]) ? 0 : 2) : (Math.abs(N[1]) > Math.abs(N[2]) ? 1 : 2);
+    const u = (ax + 1) % 3, w = (ax + 2) % 3, sg = N[ax] < 0 ? -1 : 1;
+    const P = face.map(i => [g.v[i][u], g.v[i][w]]);
+    const tourne = (a, b, c) => sg * ((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]));
+    let convexe = true; for (let i = 0; i < n && convexe; i++) if (tourne(P[(i + n - 1) % n], P[i], P[(i + 1) % n]) < -1e-12) convexe = false;
+    const eventail = () => { const r = []; for (let i = 1; i < n - 1; i++) r.push([face[0], face[i], face[i + 1]]); return r; };
+    if (convexe) return eventail();
+    const dans = (p, a, b, c) => tourne(a, b, p) >= -1e-12 && tourne(b, c, p) >= -1e-12 && tourne(c, a, p) >= -1e-12;
+    const idx = face.map((_, i) => i), r = [];
+    for (let garde = 0; idx.length > 3 && garde < n * n; garde++) {
+      let coupe = false;
+      for (let k = 0; k < idx.length; k++) {
+        const ia = idx[(k + idx.length - 1) % idx.length], ib = idx[k], ic = idx[(k + 1) % idx.length];
+        if (tourne(P[ia], P[ib], P[ic]) <= 1e-12) continue;
+        if (idx.some(j => j !== ia && j !== ib && j !== ic && dans(P[j], P[ia], P[ib], P[ic]))) continue;
+        r.push([face[ia], face[ib], face[ic]]); idx.splice(k, 1); coupe = true; break;
+      }
+      if (!coupe) return eventail();   // polygone tordu : on se contente de l'éventail
+    }
+    r.push([face[idx[0]], face[idx[1]], face[idx[2]]]);
+    return r;
   };
   G.aretes = function (g) {
     const vus = new Set(), s = [];
