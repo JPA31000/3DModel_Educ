@@ -15,6 +15,7 @@ Atelier de modélisation 3D pour l’impression 3D, dans une interface « à rub
 - **Visserie normalisée** (onglet Créer › Visserie) : vis à tête hexagonale (ISO 4017 / 8676), à tête cylindrique six pans creux (ISO 4762), tige filetée (DIN 976-1), écrou hexagonal (ISO 4032 / 8673) et écrou bas (ISO 4035 / 8675), de M2 à M24 ; profil ISO 68-1, pas gros et fins de l’ISO 261, longueurs normales, filet à droite ou à gauche, jeu pour l’impression, désignation normalisée. Calculs dans `js/visserie.js` (essais : `node _src/essai-visserie.js`).
 - **Éditer un maillage (mode Édition, touche Tab)** : tout élément devient un maillage éditable (« Volume → maillage ») ; on choisit sommets, arêtes ou faces (1, 2, 3) et on applique les outils de Blender : Extruder (E), Insérer (I), Couper en boucle (Ctrl R), Biseauter (Ctrl B), Remplir (F), Relier (J), Couteau (K), Dissoudre (Ctrl X), Fusionner (M) et fusion automatique, Glisser (G G), Déplacer (G), Échelle (S), Tourner (R), Supprimer (X), Recalculer les normales (Maj N). Valeur tapée au clavier, axes X Y Z, bloc « Ajuster » pour corriger la dernière opération. Calculs dans `js/edition.js` (essais : `node _src/essai-edition.js`), interface dans `js/edition-ui.js`.
 - **Réparer** : diagnostic d’un maillage importé (arêtes ouvertes, triangles en trop, faces à l’envers, dessinés dans la vue) ; réparation : recoudre les sommets en T, ôter les objets en double, retourner les faces, boucher les petits trous. Essais : `node _src/essai-reparer.js`.
+- **Laboratoire de physique** (onglet Physique) : huit expériences animées sur les pièces du projet, avec le matériau au choix (PLA, PETG, ABS, TPU, bois, acier, aluminium, béton, verre) — gravité et équilibre (centre de gravité, polygone d’appui, basculement), chute et choc (vitesse, énergie, force, rebonds, casse), soufflerie (F = ½ ρ v² Cx S, glissement, basculement, échelle 1/1 à 1/200), poulies et palans, engrenages (module, entraxe, rapport, sens, couple), vissage et serrage (filetages compatibles, effort et rupture de la vis), flexion (flèche, contraintes en couleurs, rupture fragile ou ductile), inertie en rotation. Calculs dans `js/physique.js` (essais : `node _src/essai-physique.js`), laboratoire dans `js/physique-ui.js`. Le projet n’est pas modifié par une expérience.
 - **Fichier** : nouveau, ouvrir, enregistrer (fichier `.modeleduc.json`), exemples.
 
 ## Fonctionnement
@@ -27,6 +28,7 @@ Les moteurs de géométrie (`js/moteur.js`, `maillage.js`, `csg.js`, `cage.js`, 
 
 - Perçages et fusion : calculés jusqu’à 4 500 triangles ; au-delà, l’application le dit et n’applique pas l’opération.
 - Le contrôle ne vérifie ni l’épaisseur des parois, ni les faces qui se traversent. La masse est un ordre de grandeur.
+- Laboratoire de physique : pièces supposées pleines, valeurs des matériaux en ordres de grandeur ; ce n’est pas un logiciel de calcul de structure.
 - Deux éléments pleins qui se recouvrent sont exportés comme deux coques (le trancheur les soude) ; « Fusionner » donne un maillage unique.
 
 Sur une idée de Jean-Philippe Amat, lycée Urbain Vitry (Toulouse) · Créateur : Claude · Licence CC BY-NC-SA 4.0.

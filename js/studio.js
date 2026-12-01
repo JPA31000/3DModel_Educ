@@ -17,7 +17,7 @@
   const sauverReglages = () => ecrire('reglages', reglages);
 
   const COULEURS = [[0.60, 0.70, 0.79], [0.52, 0.76, 0.78], [0.58, 0.76, 0.60], [0.80, 0.63, 0.76], [0.86, 0.81, 0.55], [0.74, 0.74, 0.74]];
-  const VERSION = '1.5';
+  const VERSION = '1.6';
   const ROUGE = [0.87, 0.22, 0.16], ORANGE = [0.85, 0.3, 0.05, 1], LIMITE = 4500;
   const teinte = c => [c[0] * 0.5 + 0.49, c[1] * 0.5 + 0.34, c[2] * 0.5 + 0.2];
 
@@ -110,7 +110,16 @@
     livre: '<path d="M16 8c-3-2.500-7-3-11-2.500v19C9 24 13 24.500 16 27c3-2.500 7-3 11-2.500v-19C23 5 19 5.500 16 8zM16 8v19"/>',
     tableau: '<rect x="4" y="6" width="24" height="20" rx="1.500"/><path d="M4 12h24M4 19h24M12 6v20"/>',
     aide: '<circle cx="16" cy="16" r="11"/><path d="M12.500 13a3.600 3.600 0 1 1 5.200 3.200c-1.100.600-1.700 1.300-1.700 2.600"/><circle cx="16" cy="22.500" r=".600"/>',
-    licence: '<circle cx="16" cy="16" r="11"/><path d="M14 13.500a3 3 0 1 0 0 5M22 13.500a3 3 0 1 0 0 5"/>'
+    licence: '<circle cx="16" cy="16" r="11"/><path d="M14 13.500a3 3 0 1 0 0 5M22 13.500a3 3 0 1 0 0 5"/>',
+    /* laboratoire de physique */
+    phGravite: '<path d="M4 27h24"/><path d="M10 26V12h8v14z"/><circle cx="14" cy="18" r="1.500"/><path d="M14 18v8M24 5v12M21 14l3 3 3-3"/>',
+    phChoc: '<rect x="12" y="4" width="8" height="8" rx="1"/><path d="M16 14v5M13.500 17l2.500 2.500 2.500-2.500M4 27h24M9 23l-3-2M23 23l3-2M16 23v-2"/>',
+    phVent: '<path d="M3 11h15a3.500 3.500 0 1 0-3.500-3.500M3 17h21a3.500 3.500 0 1 1-3.500 3.500M3 23h9"/>',
+    phPoulie: '<path d="M4 4h24M16 4v5"/><circle cx="16" cy="13" r="4"/><path d="M12 13v13M20 13v6"/><rect x="16.500" y="19" width="7" height="7"/><path d="M10 26l2 2 2-2"/>',
+    phEngrenage: '<circle cx="11" cy="13" r="5"/><circle cx="11" cy="13" r="1.500"/><path d="M11 5v3M11 18v3M3 13h3M16 13h3M5.300 7.300l2.100 2.100M14.600 16.600l2.100 2.100M5.300 18.700l2.100-2.100M14.600 9.400l2.100-2.100"/><circle cx="23" cy="22" r="4"/><path d="M23 15.500v2.500M23 26v2.500M16.500 22H19M27 22h2.500"/>',
+    phVis: '<path d="M10 4h12v5H10zM13 9v19h6V9"/><path d="M13 12l6 2M13 16l6 2M13 20l6 2M13 24l6 2"/>',
+    phFlexion: '<path d="M4 12c6 4 18 4 24 0M4 16c6 4 18 4 24 0"/><path d="M6 17l-3 6h6zM26 17l-3 6h6z"/><path d="M16 4v8M13.500 9.500L16 12l2.500-2.500"/>',
+    phInertie: '<circle cx="16" cy="17" r="10"/><circle cx="16" cy="17" r="3"/><path d="M16 4v26M24 6a12 12 0 0 1 4 6"/><path d="M28 7.500V12h-4.500"/>'
   };
   const svg = (id, t) => '<svg viewBox="0 0 32 32" aria-hidden="true"' + (t ? ' style="width:' + t + 'px;height:' + t + 'px"' : '') + '>' + (I[id] || I.pave) + '</svg>';
 
@@ -124,6 +133,9 @@
   let tranche = null, fantome = null, glisse = null, rafr = [], enRapide = false;
   let ED = null; // le mode Édition d'un maillage (js/edition-ui.js), branché au démarrage
   const enEdition = o => !!(ED && ED.actif && o && ED.id === o.id);
+  let cadreLabo = null;
+  let LAB = null; // le laboratoire de physique (js/physique-ui.js) : il anime des copies des pièces, sans toucher au projet
+  const enLabo = () => !!(LAB && LAB.actif);
   const defautsDe = new WeakMap(); // les arêtes fautives d'un maillage, calculées une fois
 
   /* ---------- fenêtres de vue : une à quatre, chacune avec sa vue (3D, plan, face, côté, section) ---------- */
@@ -407,8 +419,36 @@
     const R = Math.max(bb[1][0] - bb[0][0], bb[1][1] - bb[0][1]) / 2 + 14;
     return { xy: [cx, bb[0][1] - 10, bb[0][2]], z: [cx, cy, bb[1][2] + 12], r: [o.pos[0] + R * Math.cos(a), o.pos[1] + R * Math.sin(a), bb[0][2]], haut: [cx, cy, bb[1][2]] };
   };
+  const assembler = groupes => {
+    let n = 0; for (const g of groupes) n += g.seg.length / 3;
+    const A = new Float32Array(n * 3), B = new Float32Array(n * 4); let k = 0;
+    for (const g of groupes) { A.set(g.seg, k * 3); for (let i = 0; i < g.seg.length / 3; i++) B.set(g.c, (k + i) * 4); k += g.seg.length / 3; }
+    return [A, B];
+  };
+  /* le laboratoire dessine lui-même : des triangles déjà préparés (repère de la pièce), placés par R (3 × 3) et t */
+  app.peindre = function (items, deco) {
+    let n = 0; for (const it of items) n += it.P.length;
+    const PP = new Float32Array(n), NN = new Float32Array(n), CC = new Float32Array(n); let k = 0;
+    for (const it of items) {
+      const A = it.P, B = it.N, R = it.R, t = it.t || [0, 0, 0];
+      if (!R) { if (it.t) for (let i = 0; i < A.length; i += 3) { PP[k + i] = A[i] + t[0]; PP[k + i + 1] = A[i + 1] + t[1]; PP[k + i + 2] = A[i + 2] + t[2]; } else PP.set(A, k); NN.set(B, k); }
+      else for (let i = 0; i < A.length; i += 3) {
+        const x = A[i], y = A[i + 1], z = A[i + 2], a = B[i], b = B[i + 1], c = B[i + 2];
+        PP[k + i] = R[0] * x + R[1] * y + R[2] * z + t[0]; PP[k + i + 1] = R[3] * x + R[4] * y + R[5] * z + t[1]; PP[k + i + 2] = R[6] * x + R[7] * y + R[8] * z + t[2];
+        NN[k + i] = R[0] * a + R[1] * b + R[2] * c; NN[k + i + 1] = R[3] * a + R[4] * b + R[5] * c; NN[k + i + 2] = R[6] * a + R[7] * b + R[8] * c;
+      }
+      CC.set(it.C, k); k += A.length;
+    }
+    vue.faces = reglages.style !== 'filaire'; vue.maillage(PP, NN, CC); vue.coupe = null;
+    /* ce qui est dessiné, pour cadrer la vue (touche F) */
+    const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity], prendre = A => { for (let i = 0; i < A.length; i++) { const j = i % 3; if (A[i] < lo[j]) lo[j] = A[i]; if (A[i] > hi[j]) hi[j] = A[i]; } };
+    prendre(PP); for (const g of deco.fant || []) prendre(g.seg);
+    cadreLabo = lo[0] <= hi[0] ? [lo, hi] : null;
+    vue.traits(...assembler(deco.fant || [])); vue.traitsFins(...assembler(deco.fins || [])); vue.definirPoignees(deco.poig || []); vue.pointsFins(deco.pts || []);
+  };
   app.majDecor = function () {
     if (ED) ED.controle();
+    if (enLabo()) { LAB.redessiner(); return; }
     const fant = [], poig = [], pts = []; let fins = groupesAretes.slice();
     if (reglages.defauts) for (const x of P.objets) { // arêtes fautives des pièces importées ou fusionnées : ouvertes en rouge, en trop en violet, à l'envers en orange
       const m = x.vis !== false && T[x.type].proto.fige && cache(x).monde; if (!m) continue;
@@ -454,17 +494,12 @@
       fant.push({ seg: tr, c: [0.14, 0.23, 0.37, 0.95] });
       if (analyse && !analyse.vide) fant.push({ seg: couper(piece, k, s + 1e-3), c: [0.14, 0.23, 0.37, 1] });
     }
-    const assembler = groupes => {
-      let n = 0; for (const g of groupes) n += g.seg.length / 3;
-      const A = new Float32Array(n * 3), B = new Float32Array(n * 4); let k = 0;
-      for (const g of groupes) { A.set(g.seg, k * 3); for (let i = 0; i < g.seg.length / 3; i++) B.set(g.c, (k + i) * 4); k += g.seg.length / 3; }
-      return [A, B];
-    };
     vue.traits(...assembler(fant)); vue.traitsFins(...assembler(fins)); vue.definirPoignees(poig); vue.pointsFins(pts);
   };
   app.cadrer = function (selection) {
     const o = selection && selO(), cad = (a, b) => { for (const f of F) vue.cadrer(a, b, f); }; // les quatre fenêtres, même celles qui ne sont pas affichées
-    if (o && cache(o).bb) cad(cache(o).bb[0], cache(o).bb[1]);
+    if (enLabo() && cadreLabo) cad(cadreLabo[0], cadreLabo[1]);
+    else if (o && cache(o).bb) cad(cache(o).bb[0], cache(o).bb[1]);
     else if (analyse && !analyse.vide) cad(analyse.min, analyse.max);
     else cad([-60, -60, 0], [60, 60, 60]);
   };
@@ -478,12 +513,13 @@
       let poids = 0; for (const a of annul) poids += a.length; while (poids > 60e6 && annul.length > 2) poids -= annul.shift().length;
       dernier = j; ecrire('projet', j); }
     app.maj(false); majArbre(); majEtat(); ruban();
+    if (enLabo()) LAB.recommencer();   // le projet a changé (pièce masquée, dupliquée…) : l'expérience repart avec lui
   };
-  function remettre(j) { P = JSON.parse(j); dernier = j; ecrire('projet', j); insts.clear(); caches.clear(); if (!selO()) sel = null; if (ED) ED.apresAnnuler(); tout(); }
+  function remettre(j) { P = JSON.parse(j); dernier = j; ecrire('projet', j); insts.clear(); caches.clear(); if (!selO()) sel = null; if (ED) ED.apresAnnuler(); tout(); if (enLabo()) LAB.recommencer(); }
   function annuler() { if (annul.length) { retab.push(dernier); remettre(annul.pop()); } }
   function retablir() { if (retab.length) { annul.push(dernier); remettre(retab.pop()); } }
   function tout() { app.maj(false); app.panneau(); majArbre(); majEtat(); ruban(); }
-  function installer(p, cadrer) { if (ED) ED.sortir(true); P = p; insts.clear(); caches.clear(); sel = null; outil = null; tranche = null; annul = []; retab = []; dernier = JSON.stringify(P); ecrire('projet', dernier); tout(); if (cadrer) app.cadrer(); }
+  function installer(p, cadrer) { if (ED) ED.sortir(true); if (LAB) LAB.fermer(true); P = p; insts.clear(); caches.clear(); sel = null; outil = null; tranche = null; annul = []; retab = []; dernier = JSON.stringify(P); ecrire('projet', dernier); tout(); if (cadrer) app.cadrer(); }
 
   /* ---------- éléments ---------- */
   function creer(type, pos) {
@@ -491,7 +527,7 @@
     const o = { id: ++P.n, nom: t.nom + ' ' + n, type, etat: t.proto.defaut(), pos: pos || [0, 0, 0], rot: [0, 0, 0], role: 'plein', vis: true, coul: P.objets.length % COULEURS.length };
     P.objets.push(o); return o;
   }
-  function selectionner(id) { if (ED && ED.actif && id !== ED.id) ED.sortir(true); sel = id; app.maj(false); app.panneau(); majArbre(); majEtat(); ruban(); }
+  function selectionner(id) { if (ED && ED.actif && id !== ED.id) ED.sortir(true); sel = id; if (enLabo()) { majArbre(); if (!LAB.marche) LAB.recommencer(); return; } app.maj(false); app.panneau(); majArbre(); majEtat(); ruban(); }
   function poserSurPlateau(o) { monde(o); o.pos[2] = Math.round((o.pos[2] - cache(o).bb[0][2]) * 100) / 100; }
   function prendreOutil(type) { outil = type; fantome = null; $('vue').style.cursor = type ? 'crosshair' : 'default'; majEtat(); ruban(); app.majDecor(); }
   const COMMANDES = {
@@ -586,6 +622,7 @@
     if (ED) ED.controle();
     const p = $('proprietes'), haut = p.scrollTop; p.innerHTML = ''; rafr = [];
     const o = selO();
+    if (enLabo()) { $('propSous').textContent = 'laboratoire'; LAB.panneau(p, ui, bloc); p.scrollTop = haut; return; }
     if (!o) {
       $('propSous').textContent = 'projet';
       const g = el('div', 'grille'); bloc(p, 'projet', 'Projet').appendChild(g);
@@ -643,7 +680,7 @@
   }
 
   /* ---------- ruban ---------- */
-  const ONGLETS = [['creer', 'Créer'], ['modifier', 'Modifier'], ['maillage', 'Maillage'], ['vue', 'Vue'], ['imprimer', 'Imprimer'], ['comprendre', 'Comprendre']];
+  const ONGLETS = [['creer', 'Créer'], ['modifier', 'Modifier'], ['maillage', 'Maillage'], ['vue', 'Vue'], ['imprimer', 'Imprimer'], ['physique', 'Physique'], ['comprendre', 'Comprendre']];
   const VUES = { iso: [-0.9, 0.5], face: [-Math.PI / 2, 0.0001], arriere: [Math.PI / 2, 0.0001], droite: [0, 0.0001], gauche: [Math.PI, 0.0001], dessus: [-Math.PI / 2, Math.PI / 2 - 0.001] };
   function allerVue(nom) {
     const [az, e1] = VUES[nom], c = cam3d(), a0 = c.az, e0 = c.el, t0 = performance.now();
@@ -670,6 +707,8 @@
       B(G('Importer'), 'importe', 'Fichier STL', () => $('fichierSTL').click(), { titre: 'Insérer dans le projet une pièce venue d’un autre logiciel (fichier .stl)' });
     } else if (onglet === 'maillage') {
       ED.ruban(G, B);
+    } else if (onglet === 'physique') {
+      LAB.ruban(G, B);
     } else if (onglet === 'modifier') {
       const sans = !o; let z = G('Élément');
       B(z, 'dupliquer', 'Dupliquer', () => commande('dupliquer'), { inactif: sans, titre: 'Copier l’élément sélectionné (Ctrl + D)' });
@@ -740,7 +779,7 @@
   function majEtat() {
     const o = selO();
     const ct = ED && ED.actif ? ED.consigne() : '';
-    $('etMessage').textContent = ED && ED.actif ? ED.message() : outil ? 'Clique sur le plateau (ou sur un élément) pour poser : ' + T[outil].nom + ' — Échap pour annuler'
+    $('etMessage').textContent = enLabo() ? LAB.message() : ED && ED.actif ? ED.message() : outil ? 'Clique sur le plateau (ou sur un élément) pour poser : ' + T[outil].nom + ' — Échap pour annuler'
       : o ? '« ' + o.nom + ' » sélectionné — poignée bleue : déplacer · verte : monter · violette : tourner · Suppr : supprimer'
         : 'Clic : sélectionner · glisser : tourner la vue · clic droit ou Maj + glisser : déplacer la vue · molette : zoom';
     const c = $('consigne'); c.classList.toggle('montre', !!(outil || ct)); c.textContent = ct || (outil ? 'Outil ' + T[outil].nom + ' : clique pour poser l’élément' : '');
@@ -813,6 +852,7 @@
     return null;
   }
   vue.surClic = (r, ev) => {
+    if (enLabo()) return LAB.clic(r);
     if (ED && ED.actif) { ED.controle(); if (ED.actif) return ED.clic(r, ev); }
     if (outil) {
       const p = pointDePose(r); if (!p) return;
@@ -834,24 +874,25 @@
       const p = M.rayonPlan(r, [0, 0, 0], [0, 0, 1]);
       $('etSouris').textContent = p && r.d[2] < 0 ? 'X ' + nb(p[0], 0) + ' · Y ' + nb(p[1], 0) + ' mm' : '';
     }
+    if (enLabo()) return;
     if (ED && ED.actif) return ED.survol(r, ev);
     if (outil) { const q = pointDePose(r); if ((q && q.join()) !== (fantome && fantome.join())) { fantome = q; app.majDecor(); } return; }
     const o = selO(); if (o) { const i = inst(o); if (i.survol) i.survol(rayonLocal(o, r), ev); }
   };
   vue.surPoigneeDebut = id => {
-    const o = selO(); if (!o || enEdition(o)) return;
+    const o = selO(); if (!o || enEdition(o) || enLabo()) return;
     if (typeof id === 'string' && id.startsWith('__')) { glisse = { pos: o.pos.slice(), bas: cache(o).bb[0][2] }; return; }
     const i = inst(o); if (i.poigneeDebut) { i.poigneeDebut(id); app.majDecor(); }
   };
   vue.surPoigneeGlisse = (id, r, p0) => {
-    const o = selO(); if (!o || enEdition(o)) return;
+    const o = selO(); if (!o || enEdition(o) || enLabo()) return;
     if (id === '__xy') { const p = M.rayonPlan(r, p0, Math.abs(r.d[2]) < 0.02 ? r.avant : [0, 0, 1]); if (!p) return; /* de face ou de côté : on glisse dans le plan de l’écran */ o.pos[0] = Math.round(glisse.pos[0] + p[0] - p0[0]); o.pos[1] = Math.round(glisse.pos[1] + p[1] - p0[1]); app.maj(true); }
     else if (id === '__z') { if (Math.hypot(r.avant[0], r.avant[1]) < 1e-6) return; /* en plan, on ne voit pas la hauteur */ const n = V.norm([r.avant[0], r.avant[1], 0]), p = M.rayonPlan(r, p0, n); if (!p) return; o.pos[2] = Math.max(glisse.pos[2] - glisse.bas, Math.round(glisse.pos[2] + p[2] - p0[2])); app.maj(true); }
     else if (id === '__r') { const p = M.rayonPlan(r, p0, [0, 0, 1]); if (!p) return; o.rot[2] = ((Math.round(Math.atan2(p[1] - o.pos[1], p[0] - o.pos[0]) * 180 / Math.PI / 5) * 5) % 360 + 360) % 360; app.maj(true); }
     else { const i = inst(o); if (i.poigneeGlisse) i.poigneeGlisse(id, rayonLocal(o, r), versLocal(o, p0)); }
   };
   vue.surPoigneeFin = (id, bouge) => {
-    const o = selO(); if (!o || enEdition(o)) return;
+    const o = selO(); if (!o || enEdition(o) || enLabo()) return;
     if (typeof id === 'string' && id.startsWith('__')) { glisse = null; app.valider(); app.panneau(); return; }
     const i = inst(o); if (i.poigneeFin) i.poigneeFin(id, bouge);
   };
@@ -1034,6 +1075,7 @@
 <p><b>Vis et écrous normalisés.</b> Onglet <b>Créer</b>, groupe <b>Visserie</b> : une vis (tête hexagonale, tête CHC ou tige filetée) ou un écrou, au filetage métrique ISO. Dans <b>Propriétés</b>, choisis le diamètre (M2 à M24), le <b>pas</b> parmi ceux de la norme ISO 261 (pas gros ou pas fin), la longueur et le sens du filet ; la désignation normalisée s’affiche. Le <b>jeu pour l’impression</b> laisse la vis entrer dans un écrou imprimé.</p>
 <p><b>Éditer un maillage (comme dans Blender).</b> Choisis un élément et appuie sur <kbd>Tab</kbd> (ou onglet <b>Maillage</b>) : un pavé, un cylindre, une pièce importée… devient un <b>maillage éditable</b>. En <b>mode Édition</b>, choisis des sommets (<kbd>1</kbd>), des arêtes (<kbd>2</kbd>) ou des faces (<kbd>3</kbd>) — <kbd>Maj</kbd> + clic pour en ajouter, <kbd>A</kbd> pour tout — puis un outil : Extruder <kbd>E</kbd>, Insérer <kbd>I</kbd>, Couper en boucle <kbd>Ctrl</kbd> <kbd>R</kbd>, Biseauter <kbd>Ctrl</kbd> <kbd>B</kbd>, Remplir <kbd>F</kbd>, Relier <kbd>J</kbd>, Couteau <kbd>K</kbd>, Dissoudre <kbd>Ctrl</kbd> <kbd>X</kbd>, Fusionner <kbd>M</kbd>, Glisser <kbd>G</kbd> <kbd>G</kbd>, Déplacer <kbd>G</kbd>, Échelle <kbd>S</kbd>, Tourner <kbd>R</kbd>, Supprimer <kbd>X</kbd>. Bouge la souris, clique pour valider, <kbd>Échap</kbd> pour annuler ; on peut taper une valeur, et <kbd>X</kbd> <kbd>Y</kbd> <kbd>Z</kbd> pour rester sur un axe. Le bloc <b>Ajuster</b> corrige ensuite la dernière opération. <kbd>Tab</kbd> pour terminer.</p>
 <p><b>Réparer un maillage.</b> Une pièce importée n’est pas toujours <b>étanche</b>. Onglet <b>Modifier</b>, groupe <b>Réparer le maillage</b> : le <b>Diagnostic</b> compte les défauts et les dessine dans la vue ; <b>Tout réparer</b> recoud les arêtes, ôte les objets en double, remet les faces à l’endroit et bouche les petits trous.</p>
+<p><b>Laboratoire de physique.</b> Onglet <b>Physique</b> : huit expériences sur les pièces du projet. <b>Gravité</b> (elles tombent, tiennent debout ou basculent selon leur centre de gravité), <b>Chocs</b> (chute réglable, rebonds, force du choc, casse selon le matériau), <b>Soufflerie</b> (le vent pousse, la pièce glisse ou bascule ; échelle 1/1 à 1/200), <b>Poulies</b> (poulie fixe, mobile, palans), <b>Engrenages</b> (les roues de même module et au bon entraxe s’entraînent), <b>Vissage</b> (l’écrou ne se visse que si le filetage est le même, puis serrage jusqu’à la rupture), <b>Flexion</b> (une poutre fléchit puis casse) et <b>Inertie</b> (même couple, démarrages différents). Clique une pièce pour la choisir, choisis le <b>matériau</b>, puis <kbd>Espace</kbd> pour lancer. Le projet n’est pas modifié ; <kbd>Échap</kbd> pour quitter. Les valeurs sont des ordres de grandeur.</p>
 <p><b>4. Percer et assembler.</b> Onglet <b>Modifier</b> : un élément passé en <b>Perçage</b> enlève de la matière aux éléments pleins qu’il traverse. <b>Fusionner</b> remplace tous les éléments par un seul maillage.</p>
 <p><b>5. Regarder.</b> Glisser : tourner la vue 3D. Clic droit ou <kbd>Maj</kbd> + glisser : déplacer la vue. Molette : zoom. Le <b>cube</b> en haut à droite de la vue 3D la tourne vers la face, le dessus, le côté.</p>
 <p><b>6. Plusieurs vues.</b> Onglet <b>Vue</b> : affiche 1, 2, 3 ou 4 fenêtres. Le <b>menu déroulant en haut à gauche</b> de chaque fenêtre choisit ce qu’elle montre : 3D, plan (dessus), face, arrière, côté droit, côté gauche ou <b>section</b>. Glisse les <b>séparateurs</b> entre les fenêtres pour les redimensionner. Les vues en plan, de face, de côté et la section sont sans perspective : on y glisse pour déplacer la vue, et on peut y sélectionner et déplacer les éléments comme en 3D.</p>
@@ -1041,8 +1083,9 @@
 <p><b>7. Imprimer.</b> Le volet <b>Impression 3D</b> dit si la pièce est imprimable. L’onglet <b>Imprimer</b> montre les couches et exporte le fichier STL.</p>
 <p><b>Raccourcis.</b> <kbd>Ctrl</kbd> + <kbd>Z</kbd> annuler · <kbd>Ctrl</kbd> + <kbd>Y</kbd> rétablir · <kbd>Ctrl</kbd> + <kbd>D</kbd> dupliquer · <kbd>Suppr</kbd> supprimer · <kbd>F</kbd> cadrer · <kbd>Échap</kbd> lâcher l’outil ou la sélection.</p>`;
   const APROPOS = `
-<p>Version ${VERSION}. <b>Model Educ Studio est un outil pédagogique, pas un logiciel professionnel.</b> Il fait manipuler, dans une interface à ruban, sept méthodes de modélisation 3D et les règles de base de l’impression 3D. Il ne remplace ni un logiciel de CAO (Fusion 360, FreeCAD, Blender, Revit…), ni un trancheur (Cura, PrusaSlicer, Bambu Studio).</p>
+<p>Version ${VERSION}. <b>Model Educ Studio est un outil pédagogique, pas un logiciel professionnel.</b> Il fait manipuler, dans une interface à ruban, sept méthodes de modélisation 3D, les règles de base de l’impression 3D et quelques lois de la mécanique. Il ne remplace ni un logiciel de CAO (Fusion 360, FreeCAD, Blender, Revit…), ni un trancheur (Cura, PrusaSlicer, Bambu Studio).</p>
 <p><b>Ce que le contrôle vérifie.</b> Maillage étanche, dimensions et plateau, volume, surplombs à plus de 45°, surface de contact, morceaux séparés. <b>Ce qu’il ne vérifie pas :</b> l’épaisseur minimale des parois, les faces qui se traversent, les ponts. La masse est un ordre de grandeur (PLA à 1,24 g/cm³, coque de 0,8 mm, remplissage à 15 %).</p>
+<p><b>Ce que le laboratoire de physique simplifie.</b> Les pièces sont supposées pleines et faites d’un seul matériau ; les valeurs des matériaux sont des ordres de grandeur. La flexion suit la théorie des poutres (charge au milieu, deux appuis) ; le choc compare l’énergie apportée à celle que la matière peut encaisser ; le vent suit la formule F = ½ ρ v² Cx S, sans les règles de l’Eurocode 1. Ce n’est pas un logiciel de calcul de structure.</p>
 <p><b>Limites des perçages et de la fusion.</b> Ces opérations booléennes sont calculées dans la page ; au-delà de ${LIMITE.toLocaleString('fr-FR')} triangles, elles ne sont pas appliquées et l’application le dit.</p>
 <p><b>Fichiers.</b> Un STL inséré est lu en millimètres, jusqu’à ${MAX_STL.toLocaleString('fr-FR')} triangles ; un projet qui contient une grosse pièce importée peut ne pas tenir dans la mémoire du navigateur : enregistre-le en fichier. L’export STL est en millimètres. Le projet est gardé dans ce navigateur, sur cet ordinateur seulement ; « Enregistrer le projet » en fait un fichier. Rien n’est envoyé sur Internet.</p>
 <p><b>Fonctionnement.</b> Tout est calculé dans la page, sans bibliothèque extérieure : l’application marche aussi hors ligne, en ouvrant index.html.</p>
@@ -1066,7 +1109,7 @@
   document.addEventListener('click', e => { if (!menu.contains(e.target)) fermerMenu(); });
 
   const barre = $('onglets'), avant = barre.querySelector('.titre');
-  for (const [k, lib] of ONGLETS) { const b = el('button', '', lib); b.type = 'button'; b.dataset.onglet = k; b.addEventListener('click', () => { onglet = k; ruban(); }); barre.insertBefore(b, avant); }
+  for (const [k, lib] of ONGLETS) { const b = el('button', '', lib); b.type = 'button'; b.dataset.onglet = k; b.addEventListener('click', () => { onglet = k; if (enLabo() && !['physique', 'vue', 'comprendre'].includes(k)) LAB.fermer(); ruban(); }); barre.insertBefore(b, avant); }
   $('btnAnnuler').addEventListener('click', annuler); $('btnRetablir').addEventListener('click', retablir);
   $('exporter').addEventListener('click', exporter);
   $('etLicence').addEventListener('click', () => texte('À propos de Model Educ Studio', APROPOS));
@@ -1074,8 +1117,9 @@
   window.addEventListener('keydown', e => {
     const saisie = /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName), k = e.key.toLowerCase();
     if (!saisie && !document.querySelector('.voile.ouvert') && !menu.classList.contains('ouvert')) {
+      if (enLabo() && !e.ctrlKey && !e.metaKey && LAB.touche(e)) { e.preventDefault(); return; }
       if (ED && ED.actif && ED.touche(e)) { e.preventDefault(); return; }
-      if (e.key === 'Tab' && !e.ctrlKey && !e.altKey && selO()) { e.preventDefault(); ED.entrer(); return; }
+      if (e.key === 'Tab' && !e.ctrlKey && !e.altKey && selO() && !enLabo()) { e.preventDefault(); ED.entrer(); return; }
     }
     if (e.key === 'Escape') { if (menu.classList.contains('ouvert')) return fermerMenu(); if (document.querySelector('.voile.ouvert:not(#fenAccueil)')) return fermerFenetres(); if (outil) return prendreOutil(null); if (sel !== null && !saisie) selectionner(null); return; }
     if (saisie || document.querySelector('.voile.ouvert')) return;
@@ -1127,6 +1171,28 @@
     setOnglet: k => { onglet = k; }, valider: r => app.valider(r), tout, panneau: () => app.panneau(), majEtat, majDecor: () => app.majDecor(), ruban
   });
   app.editer = () => ED.entrer();
+
+  /* ---------- le laboratoire de physique ---------- */
+  /* maillage d'un élément dans son repère, perçages compris (on ramène le maillage percé, calculé sur le plateau, dans le repère de l'élément) */
+  function maillageLocal(o) {
+    const vis = P.objets.filter(x => x.vis !== false), creux = vis.filter(x => x.role === 'creux');
+    for (const x of vis) monde(x);
+    const f = o.role === 'creux' ? cache(o).monde : final(o, creux), c = cache(o);
+    if (f === c.monde) return local(o);
+    const R = mat(o.rot), v = new Array(f.v.length);
+    for (let i = 0; i < v.length; i += 3) {
+      const x = f.v[i] - o.pos[0], y = f.v[i + 1] - o.pos[1], z = f.v[i + 2] - o.pos[2];
+      v[i] = R[0] * x + R[3] * y + R[6] * z; v[i + 1] = R[1] * x + R[4] * y + R[7] * z; v[i + 2] = R[2] * x + R[5] * y + R[8] * z;
+    }
+    return { v, f: f.f, lissage: f.lissage };
+  }
+  LAB = ME.creerLabo({
+    app, nb, dire, mat, viser, creer, maillageLocal, majEtat, ruban, tout, edition: ED,
+    objets: () => P.objets, selO, couleur: o => COULEURS[(o.coul || 0) % COULEURS.length],
+    choisir: id => { sel = id; }, setOnglet: k => { onglet = k; }, valider: r => app.valider(r), panneau: () => app.panneau(), cadrer: () => app.cadrer(),
+    peindre: (items, deco) => app.peindre(items, deco)
+  });
+  app.labo = LAB;
 
   /* ---------- démarrage ---------- */
   majPlateau(); majVolet(); construireVues();
