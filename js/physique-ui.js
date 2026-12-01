@@ -51,219 +51,324 @@
        ===================================================================================================== */
     const EXP = {};
 
-    /* ---------- 1. Gravité et équilibre ---------- */
-    EXP.gravite = {
-      titre: 'Gravité et équilibre', groupe: 'Pesanteur', icone: 'phGravite',
-      intro: 'On lâche toutes les pièces : elles tombent (<b>g = 9,81 m/s²</b>), rebondissent un peu, puis restent debout… ou basculent. Une pièce tient debout si la <b>verticale de son centre de gravité</b> (point jaune) tombe <b>dans son polygone d’appui</b> (contour vert). Sinon elle bascule autour d’une arête (contour rouge).',
+    /* =====================================================================================================
+       LE MOTEUR PARTAGÉ (js/physique.js) : toutes les pièces du projet deviennent de vrais corps rigides.
+       Les quatre premières expériences s'en servent, ce qui fait agir tous les principes EN MÊME TEMPS :
+       poids, contacts entre pièces, frottement, rebond, inertie de rotation, vent, rupture au choc.
+       ===================================================================================================== */
+    function monterScene(o) {
+      o = o || {};
+      const l = [];
+      for (const x of pleins()) {
+        const pc = piece(x), mp = masseDe(pc); if (!(mp.V > 0)) continue;
+        const b = P.CorpsRigide({ pts: pc.loc, mp, R: pc.R0, t: pc.t0, mat: mat(), nom: x.nom, obj: x, fixe: o.fixe === x.id });
+        b.pc = pc; b.mp = mp; b.cap = P.capacite(mat(), mp.V); b.casse = false;
+        l.push(b);
+      }
+      if (o.hauteur) for (const b of l) if (!b.fixe) b.c[2] += o.hauteur;
+      return P.Scene(l, { vent: o.vent || null });
+    }
+    /* le polygone sur lequel une pièce s'appuie */
+    function appuiDe(b) {
+      let z0 = Infinity; const pts = [];
+      for (const q of b.som) { const z = b.pt(q)[2]; if (z < z0) z0 = z; }
+      for (const q of b.som) { const p = b.pt(q); if (p[2] < z0 + 0.6) pts.push([p[0], p[1]]); }
+      return { z0, h: P.enveloppe(pts) };
+    }
+    const dedansAppui = (h, g) => {
+      if (h.length < 3) return false;
+      for (let i = 0; i < h.length; i++) { const a = h[i], b = h[(i + 1) % h.length]; if ((b[0] - a[0]) * (g[1] - a[1]) - (b[1] - a[1]) * (g[0] - a[0]) < -1e-9) return false; }
+      return true;
+    };
+    /* une pièce emportée loin du plateau : on la laisse sortir du décor puis on l'arrête */
+    function limiter(S) {
+      for (const b of S.corps) { if (b.fixe || b.parti) continue; if (Math.hypot(b.c[0], b.c[1]) > 900 || b.c[2] < -400) { b.parti = true; b.fixe = true; b.v = [0, 0, 0]; b.w = [0, 0, 0]; } }
+    }
+    const casseEnCours = S => { const l = []; for (const b of S.corps) if (!b.casse && b.Emax > b.cap.Erup) { b.casse = true; l.push(b); } return l; };
+    function dessinScene(S, reperes) {
+      const items = [], fant = [], poig = [];
+      for (const b of S.corps) {
+        if (b.cache) continue;
+        const pl = b.placement(); items.push(item(b.pc, pl.R, pl.t));
+        if (b.casse) for (const f of b.faces) { const p = f.i.map(i => b.pt(b.som[i])); fant.push({ seg: [...p[0], ...p[1], ...p[1], ...p[2], ...p[2], ...p[0]], c: ROUGE }); }
+        if (b.fixe && !b.parti) { const a = appuiDe(b); if (a.h.length >= 2) fant.push({ seg: polygone(a.h, a.z0 + 0.08), c: [0.3, 0.33, 0.38, 1] }); }
+        if (!reperes || b.fixe) continue;
+        const g = b.pt([0, 0, 0]), a = appuiDe(b);                 // le repère d'un corps a son origine au centre de gravité
+        poig.push({ id: '__g', fixe: true, p: g, c: JAUNE, t: 10 });
+        fant.push({ seg: [...g, g[0], g[1], Math.max(0, a.z0) + 0.05], c: [0.85, 0.65, 0, 0.9] });
+        if (a.h.length >= 2) fant.push({ seg: polygone(a.h, a.z0 + 0.08), c: dedansAppui(a.h, g) ? VERT : ROUGE });
+      }
+      return { items, deco: { fant, poig } };
+    }
+    function etatDe(b) {
+      if (b.parti) return '<b style="color:var(--alerte)">emportée hors du plateau</b>';
+      if (b.casse) return '<b style="color:var(--erreur)">cassée au choc</b>';
+      if (b.fixe) return 'fixée : elle sert de support';
+      const v = V.len(b.v), a = appuiDe(b);
+      if (b.dort > 0.5) return a.z0 < 1 ? (dedansAppui(a.h, b.pt([0, 0, 0])) ? '<b style="color:var(--ok)">posée, en équilibre</b>' : 'posée (calée par une voisine)') : 'posée sur une autre pièce, à ' + f(a.z0, 0) + ' mm';
+      if (v > 0.05) return 'en mouvement, ' + f(v, 2) + ' m/s';
+      return 'elle s’installe…';
+    }
+    const ligneCorps = b => '<b>' + b.nom + '</b> — ' + fM(b.m) + ' · ' + etatDe(b);
+
+    /* ---------- le vent : des filets d'air qui contournent les pièces ---------- */
+    const graineVent = (s, partout) => { const e = 3 * s.zone.R + 40; return { a: partout ? -e + Math.random() * 2 * e : -e, u: (Math.random() * 2 - 1) * (s.zone.R * 2 + 20), z: 0.5 + Math.random() * Math.max(20, s.zone.H * 1.6), vit: 1 }; };
+    function grainesVent(s) {
+      const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+      for (const b of s.S.corps) for (const q of b.som) { const p = b.pt(q); for (let k = 0; k < 3; k++) { if (p[k] < lo[k]) lo[k] = p[k]; if (p[k] > hi[k]) hi[k] = p[k]; } }
+      if (!isFinite(lo[0])) { lo[0] = lo[1] = -20; lo[2] = 0; hi[0] = hi[1] = 20; hi[2] = 40; }
+      s.zone = { c: [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2], R: Math.max(10, 0.5 * Math.hypot(hi[0] - lo[0], hi[1] - lo[1])), H: Math.max(10, hi[2]) };
+      s.parts = []; for (let i = 0; i < 150; i++) s.parts.push(graineVent(s, true));
+    }
+    function soufflerVent(s, dt) {
+      if (!s.parts || !s.kmh) return;
+      const U = 40 + s.kmh * 0.8, R = s.zone.R, etendue = 3 * R + 40;
+      for (const p of s.parts) {
+        let va = U, vu = 0; const x = p.a, y = p.u, r2 = x * x + y * y;
+        if (p.z < s.zone.H * 1.05 && r2 > 1e-6) {
+          const k = Math.min(1, R * R / r2); va = U * (1 - k * (x * x - y * y) / r2); vu = -U * 2 * k * x * y / r2;
+          if (r2 < R * R) { const l = Math.sqrt(r2); p.u += (y >= 0 ? 1 : -1) * (R - l) * 0.5; }
+        }
+        p.a += va * dt; p.u += vu * dt; p.vit = Math.hypot(va, vu) / U;
+        if (p.a > etendue || Math.abs(p.u) > R * 4 + 40) Object.assign(p, graineVent(s, false));
+      }
+    }
+    function dessinVent(s, fant) {
+      if (!s.parts || !s.kmh) return;
+      const d = s.d, e1 = V.norm(V.cross([0, 0, 1], d));
+      for (const p of s.parts) {
+        const w = [s.zone.c[0] + d[0] * p.a + e1[0] * p.u, s.zone.c[1] + d[1] * p.a + e1[1] * p.u, p.z], l = 3 + 5 * p.vit, q = V.sub(w, V.mul(d, l));
+        const c = Math.min(1, Math.max(0, (p.vit - 0.6) / 1.2));
+        fant.push({ seg: [...q, ...w], c: [0.2 + 0.75 * c, 0.5 - 0.3 * c, 1 - 0.85 * c, 0.75] });
+      }
+    }
+    const dirVent = deg => { const a = deg * Math.PI / 180; return [-Math.sin(a), Math.cos(a), 0].map(x => Math.abs(x) < 1e-12 ? 0 : x); };   // 0° : le vent vient du devant (−Y)
+    function garderPositions(S) {
+      for (const b of S.corps) { if (b.fixe || !b.obj) continue; const pl = b.placement(); b.obj.rot = P.versEuler(pl.R); b.obj.pos = pl.t.map(x => Math.round(x * 100) / 100); }
+      api.valider(); api.dire('Positions gardées dans le projet (Ctrl + Z pour revenir).'); recommencer();
+    }
+
+    /* ---------- 1. Tout à la fois ---------- */
+    EXP.tout = {
+      titre: 'Tout à la fois', court: 'Tout', groupe: 'Scène', icone: 'phTout', entier: true,
+      intro: 'Ici, <b>tous les principes agissent en même temps</b> et sur <b>toutes les pièces</b> : le poids les fait tomber, elles <b>se heurtent</b> et s’empilent, elles <b>glissent</b> ou <b>basculent</b>, elles <b>rebondissent</b>, elles <b>tournent</b> selon leur inertie, le <b>vent</b> les pousse, et un choc trop violent les <b>casse</b>.',
       besoin: () => pleins().length ? null : 'Pose au moins une pièce sur le plateau (onglet Créer).',
-      init() {
-        const corps = [];
-        for (const o of pleins()) {
-          const pc = piece(o), mp = masseDe(pc); if (!(mp.V > 0)) continue;
-          const c = P.Corps(pc.loc, mp, pc.R0, pc.t0), b = boite(monde(pc, pc.R0, pc.t0));
-          corps.push({ pc, c, mp, b, phase: 'attente', vz: 0, zs: 0, sur: null, bascules: 0, w: 0, ax: null, temps: 0 });
-        }
-        corps.sort((a, b) => a.b.lo[2] - b.b.lo[2]);
-        corps.forEach((k, i) => {
-          for (let j = 0; j < i; j++) {
-            const q = corps[j], recouvre = k.b.lo[0] < q.b.hi[0] && q.b.lo[0] < k.b.hi[0] && k.b.lo[1] < q.b.hi[1] && q.b.lo[1] < k.b.hi[1];
-            const haut = q.b.hi[2] - (q.b.lo[2] - q.zs);
-            if (recouvre && haut <= k.b.lo[2] + 1 && haut > k.zs) { k.zs = haut; k.sur = q; }
-          }
-        });
-        L.s = { corps };
+      reglages(el) {
+        curseur(el, 'Hauteur de lâcher', L.s, 'hauteur', 0, 400, 5, 'mm', () => this.init(true));
+        curseur(el, 'Vent', L.s, 'kmh', 0, 250, 5, 'km/h', () => this.souffle());
+        if (L.s.kmh > 0) curseur(el, 'Direction du vent', L.s, 'dir', 0, 345, 15, '°', () => this.souffle());
+        const o = api.selO();
+        coche(el, o ? 'Fixer « ' + o.nom + ' » : elle sert de support' : 'Fixer la pièce choisie (clique d’abord une pièce)', L.s, 'fixer', () => this.init(true));
       },
-      lancer() { for (const k of L.s.corps) if (k.phase === 'attente') k.phase = 'chute'; },
+      init(garder) {
+        const a = garder && L.s ? L.s : (L.s || {}), sel = api.selO();
+        const s = { hauteur: a.hauteur || 0, kmh: a.kmh || 0, dir: a.dir || 0, Cx: 1.05, fixer: !!a.fixer && !!sel, phase: 'attente', casses: [], t: 0 };
+        s.S = monterScene({ hauteur: s.hauteur, fixe: s.fixer && sel ? sel.id : -1 });
+        L.s = s; this.souffle();
+      },
+      souffle() {
+        const s = L.s; s.d = dirVent(s.dir);
+        s.S.vent = s.kmh > 0 ? { d: s.d, v: s.kmh / 3.6, Cx: s.Cx } : null;
+        if (s.kmh > 0) for (const b of s.S.corps) b.reveiller();
+        grainesVent(s);
+      },
+      lancer() { L.s.phase = 'marche'; for (const b of L.s.S.corps) b.reveiller(); },
       pas(dt) {
-        let actif = false;
-        for (const k of L.s.corps) {
-          const c = k.c;
-          if (k.phase === 'chute') {
-            actif = true; k.vz -= GMM * dt; c.t[2] += k.vz * dt; k.temps += dt;
-            if (c.zmin() <= k.zs) { c.poser(k.zs); if (Math.abs(k.vz) > 90) k.vz = -k.vz * mat().e; else { k.vz = 0; k.phase = 'equilibre'; } }
-          } else if (k.phase === 'equilibre') {
-            actif = true;
-            const ax = k.zs === 0 ? c.axe() : null;
-            if (ax && k.bascules < 30) { k.ax = ax; k.w = 0.02; k.phase = 'bascule'; } else k.phase = 'repos';
-          } else if (k.phase === 'bascule') {
-            actif = true; const d = c.dynamique(k.ax); k.w += Math.max(d.couple, 0) / d.J * dt; const reste = c.angleContact(k.ax), da = k.w * dt;
-            if (da >= reste) { c.tourner(k.ax, reste); c.poser(0); k.bascules++; k.phase = 'equilibre'; } else { c.tourner(k.ax, da); c.poser(0); }
-          }
-        }
-        if (!actif && L.s.corps.every(k => k.phase === 'repos')) { L.marche = false; L.s.fini = true; }
+        const s = L.s; soufflerVent(s, dt);
+        if (s.phase !== 'marche') return;
+        s.t += dt; s.S.avancer(dt); limiter(s.S);
+        for (const b of casseEnCours(s.S)) s.casses.push(b.nom);
+        if (s.S.repos() && !s.kmh) { s.phase = 'repos'; L.marche = false; }
       },
-      dessin() {
-        const items = [], fant = [], poig = [];
-        for (const k of L.s.corps) {
-          const c = k.c, G = c.G(); items.push(item(k.pc, c.R, c.t));
-          poig.push({ id: '__g', fixe: true, p: G, c: JAUNE, t: 10 });
-          fant.push({ seg: [...G, G[0], G[1], k.zs + 0.05], c: [0.85, 0.65, 0, 0.9] });
-          if (k.phase !== 'chute' && k.zs === 0) { const h = c.appui(); if (h.length >= 2) fant.push({ seg: polygone(h, 0.08), c: k.phase === 'bascule' ? ROUGE : VERT }); }
-          if (k.phase === 'bascule' && k.ax) fant.push({ seg: [...V.sub(k.ax.a, V.mul(k.ax.u, 30)), ...V.add(k.ax.a, V.mul(k.ax.u, 30))], c: [1, 0.45, 0, 1] });
-        }
-        return { items, deco: { fant, poig } };
-      },
+      dessin() { const d = dessinScene(L.s.S, true); dessinVent(L.s, d.deco.fant); return d; },
       resultats() {
-        return L.s.corps.map(k => {
-          const etat = k.phase === 'attente' ? 'prête à tomber' : k.phase === 'chute' ? 'tombe…' : k.phase === 'bascule' ? 'bascule…' : k.sur ? 'posée sur « ' + k.sur.pc.o.nom + ' »' : k.bascules ? 'a basculé (' + k.bascules + ' fois), elle est maintenant stable' : 'stable : elle tient debout';
-          return '<b>' + k.pc.o.nom + '</b> — ' + fM(k.mp.m) + ' · centre de gravité à ' + f(k.c.G()[2], 1) + ' mm du plateau · <i>' + etat + '</i>';
-        }).join('<br>') + (L.s.fini ? '<br><br>Chute de ' + f(Math.max(...L.s.corps.map(k => k.temps)), 2) + ' s au plus.' : '');
+        const s = L.s, S = s.S;
+        let h = S.corps.map(ligneCorps).join('<br>');
+        const E = S.corps.reduce((x, b) => x + b.energie(), 0), nc = S.contacts.length;
+        h += '<br><br>' + S.corps.length + ' pièce' + (S.corps.length > 1 ? 's' : '') + ' · ' + nc + ' point' + (nc > 1 ? 's' : '') + ' de contact · énergie de mouvement ' + f(E * 1000, 1) + ' mJ · temps ' + f(s.t, 1) + ' s';
+        if (s.kmh) h += '<br>Vent ' + s.kmh + ' km/h = ' + f(s.kmh / 3.6, 1) + ' m/s → pression q = ½ ρ v² = ' + f(0.5 * P.rhoAir * (s.kmh / 3.6) ** 2, 1) + ' Pa';
+        if (s.phase === 'repos') h += '<br><b style="color:var(--ok)">Tout est stabilisé.</b>';
+        return h;
       },
-      boutons: () => L.s.fini ? [['Garder les positions finales', () => {
-        for (const k of L.s.corps) { k.pc.o.rot = P.versEuler(k.c.R); k.pc.o.pos = k.c.t.map(x => Math.round(x * 100) / 100); }
-        api.valider(); api.dire('Positions gardées dans le projet (Ctrl + Z pour revenir).'); recommencer();
-      }]] : [],
-      physique: '<p>Le <b>poids</b> P = m·g s’applique au <b>centre de gravité</b>. Tant que sa verticale tombe dans le polygone d’appui, le plateau le soutient : la pièce est en équilibre. Sinon, le poids fait tourner la pièce autour de l’arête la plus proche : le <b>couple</b> vaut P × d (d : distance horizontale entre l’arête et le centre de gravité).</p><p>La vitesse de basculement dépend du <b>moment d’inertie</b> autour de l’arête (J, en kg·m²) : α = couple / J. Une pièce haute et étroite bascule plus facilement qu’une pièce basse et large.</p>'
+      boutons: () => L.s.phase !== 'attente' ? [['Garder les positions', () => garderPositions(L.s.S)]] : [],
+      physique: '<p>Un objet réel subit tout à la fois. Son <b>poids</b> l’attire vers le bas ; les pièces qu’il touche le <b>repoussent</b> (action et réaction) ; le <b>frottement</b> l’empêche de glisser tant que l’effort reste sous μ × N ; au choc, une partie de la vitesse repart (<b>rebond</b>) et le reste se perd en chaleur et en déformation ; sa <b>rotation</b> suit son moment d’inertie ; le <b>vent</b> le pousse.</p><p>Une pile de pièces tient si, pour chacune, la verticale de son centre de gravité tombe dans son polygone d’appui <b>et</b> si celles du dessous tiennent aussi. C’est tout le travail d’un constructeur : descendre les charges jusqu’au sol.</p>'
     };
 
-    /* ---------- 2. Chocs ---------- */
+    /* ---------- 2. Gravité et équilibre ---------- */
+    EXP.gravite = {
+      titre: 'Gravité et équilibre', court: 'Gravité', groupe: 'Pesanteur', icone: 'phGravite', entier: true,
+      intro: 'On lâche toutes les pièces : elles tombent (<b>g = 9,81 m/s²</b>), se posent les unes sur les autres, et restent debout… ou basculent. Une pièce tient si la <b>verticale de son centre de gravité</b> (point jaune) tombe <b>dans son polygone d’appui</b> : contour vert, c’est bon ; contour rouge, elle va basculer.',
+      besoin: () => pleins().length ? null : 'Pose au moins une pièce sur le plateau (onglet Créer).',
+      reglages(el) { coche(el, 'Lâcher les pièces d’un peu plus haut', L.s, 'haut', () => this.init(true)); },
+      init(garder) {
+        const a = garder && L.s ? L.s : (L.s || {});
+        const s = { haut: !!a.haut, phase: 'attente', t: 0, casses: [] };
+        s.S = monterScene({ hauteur: s.haut ? 60 : 0 });
+        s.depart = s.S.corps.map(b => ({ c: b.c.slice(), R: b.R.slice() }));
+        L.s = s;
+      },
+      lancer() { L.s.phase = 'marche'; for (const b of L.s.S.corps) b.reveiller(); },
+      pas(dt) {
+        const s = L.s; if (s.phase !== 'marche') return;
+        s.t += dt; s.S.avancer(dt);
+        for (const b of casseEnCours(s.S)) s.casses.push(b.nom);
+        if (s.S.repos()) { s.phase = 'repos'; L.marche = false; }
+      },
+      dessin() { return dessinScene(L.s.S, true); },
+      resultats() {
+        const s = L.s;
+        let h = s.S.corps.map((b, i) => {
+          const g = b.pt([0, 0, 0]), d = s.depart[i];
+          const tourne = Math.acos(Math.max(-1, Math.min(1, (b.R[0] * d.R[0] + b.R[1] * d.R[1] + b.R[2] * d.R[2] + b.R[3] * d.R[3] + b.R[4] * d.R[4] + b.R[5] * d.R[5] + b.R[6] * d.R[6] + b.R[7] * d.R[7] + b.R[8] * d.R[8] - 1) / 2))) * 180 / Math.PI;
+          return ligneCorps(b) + '<br><span style="opacity:.8">&nbsp;&nbsp;centre de gravité à ' + f(g[2], 1) + ' mm du plateau' + (s.phase !== 'attente' && tourne > 5 ? ' · elle a basculé de ' + f(tourne, 0) + '°' : '') + '</span>';
+        }).join('<br>');
+        if (s.phase === 'repos') h += '<br><br>Tout s’est posé en ' + f(s.t, 2) + ' s.';
+        return h;
+      },
+      boutons: () => L.s.phase === 'repos' ? [['Garder les positions finales', () => garderPositions(L.s.S)]] : [],
+      physique: '<p>Le <b>poids</b> P = m·g s’applique au <b>centre de gravité</b>. Tant que sa verticale tombe dans le polygone d’appui, le plateau (ou la pièce du dessous) le soutient : la pièce est en équilibre. Sinon, le poids la fait tourner autour de l’arête la plus proche : le <b>couple</b> vaut P × d, où d est la distance horizontale entre l’arête et le centre de gravité.</p><p>La vitesse de basculement dépend du <b>moment d’inertie</b> (J, en kg·m²) : α = couple / J. Une pièce haute et étroite bascule plus facilement qu’une pièce basse et large : c’est pourquoi on élargit le pied d’une grue ou d’un échafaudage.</p>'
+    };
+
+    /* ---------- 3. Chute et choc ---------- */
     EXP.chocs = {
-      titre: 'Chute et choc', groupe: 'Pesanteur', icone: 'phChoc',
-      intro: 'La pièce choisie tombe d’une hauteur réglable sur un sol dur. On calcule sa <b>vitesse à l’impact</b>, l’<b>énergie</b> du choc, la <b>force</b> pendant le choc et la hauteur des <b>rebonds</b>. Selon son matériau, elle rebondit, garde une marque… ou casse.',
+      titre: 'Chute et choc', court: 'Chocs', groupe: 'Pesanteur', icone: 'phChoc', entier: true,
+      intro: 'La pièce choisie tombe d’une hauteur réglable sur le plateau — ou sur les autres pièces. On calcule sa <b>vitesse à l’impact</b>, l’<b>énergie</b> du choc, la <b>force</b> pendant le choc et la hauteur des <b>rebonds</b>. Selon son matériau, elle rebondit, garde une marque… ou casse.',
       besoin: () => cible() ? null : 'Pose une pièce sur le plateau, puis clique-la.',
       reglages(el) { curseur(el, 'Hauteur de chute', L.s, 'h', 20, 3000, 10, 'mm', () => this.init(true)); },
       init(garder) {
-        const o = cible(), pc = piece(o), mp = masseDe(pc), h = garder && L.s ? L.s.h : (L.s && L.s.h) || 1000;
-        const c = P.Corps(pc.loc, mp, pc.R0, pc.t0); c.poser(0);
-        const hv = Math.min(h, 3 * c.taille + 30);
-        L.s = { pc, mp, c, h, hv, z: h, vz: 0, phase: 'attente', res: P.choc({ masse: mp.m, h, mat: mat(), V: mp.V }), frag: null, rebonds: 0, temps: 0 };
+        const a = garder && L.s ? L.s : (L.s || {}), o = cible(), h = a.h || 1000;
+        const S = monterScene({}), b = S.corps.find(x => x.obj === o) || S.corps[0];
+        if (!b) { L.s = { vide: true, h }; return; }
+        const taille = 2 * b.rayon, hv = Math.min(h, 3 * taille + 30);               // à l'écran, une chute de 3 m ne tiendrait pas
+        b.c[2] += hv;
+        const s = { h, hv, S, b, mp: b.mp, phase: 'attente', t: 0, rebonds: 0, hautRebond: 0, frag: null, montant: false };
+        s.res = P.choc({ masse: b.m, h, mat: mat(), V: b.mp.V });
+        L.s = s;
       },
-      lancer() { if (L.s.phase === 'attente') L.s.phase = 'chute'; },
+      lancer() { if (L.s.b) { L.s.phase = 'marche'; L.s.b.reveiller(); L.s.z0 = L.s.b.zmin(); } },
       pas(dt) {
-        const s = L.s, e = mat().e;
-        if (s.phase === 'chute') {
-          s.vz -= P.g * dt; s.z += s.vz * 1000 * dt; s.temps += dt;
-          if (s.z <= 0) {
-            s.z = 0;
-            if (!s.impact) { s.impact = true; if (s.res.issue === 'cassee') { casser(s); s.phase = 'eclats'; return; } }
-            if (Math.abs(s.vz) > 0.12) { s.vz = -s.vz * e; s.rebonds++; } else { s.vz = 0; s.phase = 'repos'; L.marche = false; }
-          }
-        } else if (s.phase === 'eclats') {
-          s.temps += dt; let bouge = false;
-          for (const fr of s.frag) {
-            fr.vz -= GMM * dt; fr.dep = V.add(fr.dep, V.mul(fr.v, dt)); fr.dep[2] += fr.vz * dt; fr.a += fr.w * dt;
-            if (fr.dep[2] <= 0) { fr.dep[2] = 0; fr.vz = 0; fr.v = V.mul(fr.v, Math.pow(0.02, dt)); fr.w *= Math.pow(0.02, dt); } else bouge = true;
-            if (Math.hypot(fr.v[0], fr.v[1]) > 2 || Math.abs(fr.w) > 0.05) bouge = true;
-          }
-          if (!bouge || s.temps > 6) { s.phase = 'repos'; L.marche = false; }
+        const s = L.s; if (s.phase === 'eclats') return this.eclats(dt);
+        if (s.phase !== 'marche') return;
+        const b = s.b, avant = b.v[2]; s.t += dt;
+        /* la vraie chute est raccourcie à l'écran : on garde la bonne vitesse d'impact en accélérant d'autant */
+        s.S.g = P.g * Math.max(1, s.h / s.hv); s.S.avancer(dt);
+        if (avant < 0 && b.v[2] > 0.05) { s.rebonds++; s.montant = true; }
+        if (s.montant) s.hautRebond = Math.max(s.hautRebond, b.zmin() * s.h / s.hv);
+        if (b.v[2] < 0) s.montant = false;
+        if (!s.frag && b.Emax > b.cap.Erup) { s.frag = casser(s, b); b.cache = true; b.fixe = true; s.phase = 'eclats'; s.te = 0; return; }
+        if (s.S.repos()) { s.phase = 'repos'; L.marche = false; }
+      },
+      eclats(dt) {
+        const s = L.s; s.te += dt; let bouge = false;
+        for (const fr of s.frag) {
+          fr.vz -= P.g * 1000 * dt; fr.dep = V.add(fr.dep, V.mul(fr.v, dt)); fr.dep[2] += fr.vz * dt; fr.a += fr.w * dt;
+          if (fr.cw[2] + fr.dep[2] <= fr.bas) { fr.dep[2] = fr.bas - fr.cw[2]; fr.vz = 0; fr.v = V.mul(fr.v, Math.pow(0.02, dt)); fr.w *= Math.pow(0.02, dt); } else bouge = true;
+          if (Math.hypot(fr.v[0], fr.v[1]) > 2 || Math.abs(fr.w) > 0.05) bouge = true;
         }
+        if (!bouge || s.te > 6) { s.phase = 'repos'; L.marche = false; }
       },
       dessin() {
-        const s = L.s, fant = [], poig = [];
-        if (s.frag) return { items: s.frag.map(fr => { const Rz = P.rot([0, 0, 1], fr.a); return { P: fr.tp.P, N: fr.tp.N, C: fr.tp.C, R: P.mul(Rz, s.c.R), t: V.sub(V.add(fr.cw, fr.dep), P.app(Rz, P.app(s.c.R, fr.cl))) }; }), deco: { fant } };
-        const t = s.c.t.slice(); t[2] += s.z * s.hv / s.h;
-        if (s.phase === 'attente') fant.push({ seg: [t[0] + s.c.taille, t[1], 0, t[0] + s.c.taille, t[1], s.hv], c: GRIS });
-        return { items: [item(s.pc, s.c.R, t)], deco: { fant, poig } };
+        const s = L.s; if (s.vide) return { items: [], deco: {} };
+        const d = dessinScene(s.S, false);
+        if (s.frag) for (const fr of s.frag) { const Rz = P.rot([0, 0, 1], fr.a); d.items.push({ P: fr.tp.P, N: fr.tp.N, C: fr.tp.C, R: P.mul(Rz, fr.R), t: V.sub(V.add(fr.cw, fr.dep), P.app(Rz, P.app(fr.R, fr.cl))) }); }
+        else if (s.phase === 'attente') { const g = s.b.pt([0, 0, 0]); d.deco.fant.push({ seg: [g[0] + s.b.rayon, g[1], 0, g[0] + s.b.rayon, g[1], s.hv], c: GRIS }); }
+        return d;
       },
       resultats() {
-        const s = L.s, r = s.res, m = mat();
+        const s = L.s; if (s.vide) return 'Aucune pièce.';
+        const r = s.res, m = mat();
         const issue = r.issue === 'cassee' ? '<b style="color:var(--erreur)">Elle casse</b> : le choc apporte plus d’énergie que la matière ne peut en encaisser.' : r.issue === 'deformee' ? '<b style="color:var(--alerte)">Elle garde une marque</b> : le matériau est ductile, il se déforme sans casser.' : '<b style="color:var(--ok)">Elle résiste</b> et rebondit.';
-        return 'Hauteur : <b>' + f(s.h / 1000, 2) + ' m</b>' + (s.hv < s.h ? ' (réduite à l’écran)' : '') + ' · masse ' + fM(s.mp.m) +
+        return '<b>' + s.b.nom + '</b> · hauteur <b>' + f(s.h / 1000, 2) + ' m</b>' + (s.hv < s.h ? ' (raccourcie à l’écran, vitesse d’impact gardée)' : '') + ' · masse ' + fM(s.b.m) +
           '<br>Vitesse à l’impact v = √(2 g h) = <b>' + f(r.v, 2) + ' m/s</b> (' + f(r.v * 3.6, 1) + ' km/h)' +
           '<br>Énergie du choc E = m g h = <b>' + f(r.E, 3) + ' J</b>' +
           '<br>Durée du choc ≈ ' + f(m.dt, 1) + ' ms → force moyenne F = m·Δv/Δt ≈ <b>' + fN(r.F) + '</b> (le poids d’environ ' + fM(r.F / P.g) + ')' +
-          (r.issue === 'cassee' ? '<br>Pas de rebond : l’énergie part dans la rupture' : '<br>Premier rebond : e² × h = ' + f(r.rebond, 0) + ' mm (e = ' + f(m.e, 2) + ') · ' + r.rebonds + ' rebonds avant l’arrêt') +
-          '<br>Énergie encaissée sans dommage ≈ ' + f(r.Eel, 4) + ' J · avant rupture ≈ ' + f(r.Erup, 4) + ' J<br>' + (s.impact || s.phase === 'repos' ? issue : '<i>Lance la chute…</i>');
+          (r.issue === 'cassee' ? '<br>Pas de rebond : l’énergie part dans la rupture' : '<br>Premier rebond attendu : e² × h = ' + f(r.rebond, 0) + ' mm (e = ' + f(m.e, 2) + ')' + (s.rebonds ? ' · mesuré : ' + f(s.hautRebond, 0) + ' mm sur ' + s.rebonds + ' rebond' + (s.rebonds > 1 ? 's' : '') : '')) +
+          '<br>Énergie encaissée sans dommage ≈ ' + f(r.Eel, 4) + ' J · avant rupture ≈ ' + f(r.Erup, 4) + ' J<br>' + (s.phase === 'attente' ? '<i>Lance la chute…</i>' : issue);
       },
       physique: '<p>En tombant, l’énergie de position (m g h) devient énergie de mouvement : v = √(2 g h). Au contact, la vitesse s’annule en un temps très court Δt : la force vaut F = m × Δv / Δt. <b>Plus le choc dure, plus la force est faible</b> : c’est le rôle d’un casque, d’un airbag, d’un matériau souple.</p><p>Le <b>coefficient de restitution</b> e dit quelle part de la vitesse repart : le rebond monte à e² × h.</p><p>La matière stocke de l’énergie en se déformant (σ² / 2E par m³). Un matériau <b>fragile</b> (verre, béton) casse dès qu’il a atteint sa limite ; un matériau <b>ductile</b> (acier, aluminium) se déforme d’abord. Les valeurs sont des ordres de grandeur : seule une petite partie de la pièce (5 %) travaille vraiment dans un choc.</p>'
     };
-    function casser(s) {
-      /* la pièce se fend en deux, dans un plan vertical passant par son centre de gravité ; les deux éclats s'écartent en tournant */
-      const pc = s.pc, Gl = s.mp.G, bl = boite(pc.m), dims = [0, 1, 2].map(k => bl.hi[k] - bl.lo[k]), ax = dims.indexOf(Math.max(...dims));   // elle casse en travers de sa plus grande longueur
-      const fin = affiner(pc.m, ax, [Gl[ax]], Gl[ax]), Rm = s.c.R, e = [0, 0, 0]; e[ax] = 1; const d0 = P.app(Rm, e), d = V.len([d0[0], d0[1], 0]) > 0.2 ? V.norm([d0[0], d0[1], 0]) : [1, 0, 0], cotes = [[], []];
+    function casser(s, b) {
+      /* la pièce se fend en deux, en travers de sa plus grande longueur ; les éclats s'écartent en tournant */
+      const pc = b.pc, Gl = b.mp.G, bl = boite(pc.m), dims = [0, 1, 2].map(k => bl.hi[k] - bl.lo[k]), ax = dims.indexOf(Math.max(...dims));
+      const fin = affiner(pc.m, ax, [Gl[ax]], Gl[ax]), e = [0, 0, 0]; e[ax] = 1;
+      const pl = b.placement(), d0 = P.app(pl.R, e), d = V.len([d0[0], d0[1], 0]) > 0.2 ? V.norm([d0[0], d0[1], 0]) : [1, 0, 0], cotes = [[], []];
       for (let t = 0; t < fin.f.length; t += 3) { const u = (fin.v[fin.f[t] * 3 + ax] + fin.v[fin.f[t + 1] * 3 + ax] + fin.v[fin.f[t + 2] * 3 + ax]) / 3; cotes[u < Gl[ax] ? 0 : 1].push(fin.f[t], fin.f[t + 1], fin.f[t + 2]); }
-      s.frag = [0, 1].filter(k => cotes[k].length).map(k => {
-        const f = cotes[k], tp = M.tampons({ v: fin.v, f }, pc.m.lissage || 0, () => pc.col); let c = [0, 0, 0];
-        for (const i of f) c = V.add(c, [fin.v[i * 3], fin.v[i * 3 + 1], fin.v[i * 3 + 2]]);
-        const cl = V.mul(c, 1 / f.length), sg = k ? 1 : -1, vit = 40 + 0.3 * Math.min(400, s.res.v * 60);
-        return { tp, cl, cw: V.add(P.app(Rm, cl), s.c.t), dep: [0, 0, 0], v: V.mul(d, sg * vit), vz: 60 + 20 * s.res.v, a: 0, w: sg * (1 + 0.4 * s.res.v) };
+      const vit = Math.min(400, 40 + 30 * V.len(b.v));
+      return [0, 1].filter(k => cotes[k].length).map(k => {
+        const f2 = cotes[k], tp = M.tampons({ v: fin.v, f: f2 }, pc.m.lissage || 0, () => pc.col); let c = [0, 0, 0];
+        for (const i of f2) c = V.add(c, [fin.v[i * 3], fin.v[i * 3 + 1], fin.v[i * 3 + 2]]);
+        const cl = V.mul(c, 1 / f2.length), sg = k ? 1 : -1, cw = V.add(P.app(pl.R, cl), pl.t);
+        return { tp, cl, R: pl.R, cw, bas: Math.max(0, cw[2] - b.rayon) + 0.5 * b.rayon, dep: [0, 0, 0], v: V.mul(d, sg * vit), vz: 60 + 20 * V.len(b.v), a: 0, w: sg * (1 + 0.4 * V.len(b.v)) };
       });
     }
 
-    /* ---------- 3. Soufflerie ---------- */
+    /* ---------- 4. Soufflerie ---------- */
     EXP.soufflerie = {
-      titre: 'Soufflerie : l’effet du vent', groupe: 'Air', icone: 'phVent',
-      intro: 'Le vent pousse sur la <b>surface que la pièce lui présente</b>. Si la poussée dépasse le frottement, la pièce <b>glisse</b> ; si son moment dépasse celui du poids, elle <b>bascule</b>. Règle la vitesse du vent, sa direction, et l’<b>échelle</b> : une maquette au 1/100 représente un vrai bâtiment.',
-      besoin: () => cible() ? null : 'Pose une pièce sur le plateau, puis clique-la.',
+      titre: 'Soufflerie : l’effet du vent', court: 'Soufflerie', groupe: 'Air', icone: 'phVent', entier: true,
+      intro: 'Le vent pousse sur la <b>surface que chaque pièce lui présente</b>. Si la poussée dépasse le frottement, la pièce <b>glisse</b> ; si son moment dépasse celui du poids, elle <b>bascule</b>. Règle la vitesse, la direction, et l’<b>échelle</b> : au 1/100, la pièce représente un vrai bâtiment.',
+      besoin: () => pleins().length ? null : 'Pose au moins une pièce sur le plateau (onglet Créer).',
       reglages(el) {
-        curseur(el, 'Vitesse du vent', L.s, 'kmh', 0, 250, 5, 'km/h', () => this.calculer());
-        curseur(el, 'Direction (d’où il vient)', L.s, 'dir', 0, 345, 15, '°', () => this.init(true));
-        liste(el, 'Forme (coefficient Cx)', L.s.Cx, [[1.05, 'Bloc, mur, pavé (Cx ≈ 1,05)'], [1.2, 'Plaque face au vent (≈ 1,2)'], [0.8, 'Cylindre debout (≈ 0,8)'], [0.47, 'Sphère (≈ 0,47)'], [0.3, 'Forme profilée (≈ 0,3)']], v => { L.s.Cx = +v; this.calculer(); });
-        liste(el, 'Échelle de la pièce', L.s.k, [[1, '1/1 : la pièce imprimée'], [10, '1/10'], [50, '1/50'], [100, '1/100 : maquette de bâtiment'], [200, '1/200']], v => { L.s.k = +v; this.calculer(); });
+        curseur(el, 'Vitesse du vent', L.s, 'kmh', 0, 250, 5, 'km/h', () => this.souffle());
+        curseur(el, 'Direction (d’où il vient)', L.s, 'dir', 0, 345, 15, '°', () => this.souffle());
+        liste(el, 'Forme (coefficient Cx)', L.s.Cx, [[1.05, 'Bloc, mur, pavé (Cx ≈ 1,05)'], [1.2, 'Plaque face au vent (≈ 1,2)'], [0.8, 'Cylindre debout (≈ 0,8)'], [0.47, 'Sphère (≈ 0,47)'], [0.3, 'Forme profilée (≈ 0,3)']], v => { L.s.Cx = +v; this.souffle(); });
+        liste(el, 'Échelle des pièces', L.s.k, [[1, '1/1 : la pièce imprimée'], [10, '1/10'], [50, '1/50'], [100, '1/100 : maquette de bâtiment'], [200, '1/200']], v => { L.s.k = +v; this.souffle(); api.panneau(); });
       },
       init(garder) {
-        const o = cible(), pc = piece(o), mp = masseDe(pc), anc = L.s && garder ? L.s : {};
-        const s = { pc, mp, kmh: anc.kmh !== undefined ? anc.kmh : 60, dir: anc.dir || 0, Cx: anc.Cx || 1.05, k: anc.k || 1, phase: 'attente', w: 0, glisse: 0, parts: [] };
-        s.c = P.Corps(pc.loc, mp, pc.R0, pc.t0); s.c.poser(pc.t0[2] > 0.01 ? s.c.zmin() : 0);
-        const a = s.dir * Math.PI / 180; s.d = [-Math.sin(a), Math.cos(a), 0].map(x => Math.abs(x) < 1e-12 ? 0 : x);   // 0° : vent venant du devant (−Y), il souffle vers +Y ; 90° : il vient de la droite (+X)
-        s.wm = monde(pc, s.c.R, s.c.t); s.proj = P.aireProjetee(s.wm, s.d, 200); s.b = boite(s.wm);
-        const h = s.c.appui(), G = s.c.G(); s.bras = h.length ? Math.max(...h.map(p => (p[0] - G[0]) * s.d[0] + (p[1] - G[1]) * s.d[1])) : 0;
-        s.centre = [(s.b.lo[0] + s.b.hi[0]) / 2, (s.b.lo[1] + s.b.hi[1]) / 2]; s.R = 0.5 * Math.max(8, s.proj.largeur); s.H = s.b.hi[2];
-        for (let i = 0; i < 160; i++) s.parts.push(this.graine(s, true));
-        L.s = s; this.calculer();
+        const a = garder && L.s ? L.s : (L.s || {});
+        const s = { kmh: a.kmh !== undefined ? a.kmh : 60, dir: a.dir || 0, Cx: a.Cx || 1.05, k: a.k || 1, phase: 'attente', t: 0, casses: [] };
+        s.S = monterScene({}); L.s = s; this.souffle();
       },
-      graine(s, partout) {
-        const etendue = 3 * s.R + 40;
-        return { a: partout ? -etendue + Math.random() * 2 * etendue : -etendue, u: (Math.random() * 2 - 1) * (s.R * 2 + 20), z: 0.5 + Math.random() * Math.max(20, s.H * 1.6) };
+      souffle() {
+        const s = L.s; s.d = dirVent(s.dir);
+        /* à l'échelle 1/k, la pièce représente un objet k fois plus grand : même vent, mais surface × k² et masse × k³ */
+        s.S.vent = s.kmh > 0 ? { d: s.d, v: s.kmh / 3.6, Cx: s.Cx } : null;
+        s.S.ventK = 1 / s.k;      // maquette au 1/k : divisée par k, la poussée fait réagir la maquette comme l'objet réel
+        for (const b of s.S.corps) b.reveiller();
+        grainesVent(s);
+        const o = cible(), b = s.S.corps.find(x => x.obj === o) || s.S.corps[0];
+        if (b) {
+          const som = b.som.map(q => P.app(b.R, q)), a = P.aireVue(som, s.d), ap = appuiDe(b), g = b.pt([0, 0, 0]);
+          const bras = ap.h.length ? Math.max(...ap.h.map(p => (p[0] - g[0]) * s.d[0] + (p[1] - g[1]) * s.d[1])) : 0;
+          const zc = Math.max(1, g[2] + V.dot(a.centre, [0, 0, 1]) - ap.z0);
+          s.vu = { b, S: a.S, zc, bras };
+          s.r = P.vent({ S: a.S * s.k * s.k, zc: zc * s.k, masse: b.m * s.k ** 3, bras: bras * s.k, Cx: s.Cx, v: s.kmh / 3.6, mu: mat().mu });
+        } else s.vu = null;
       },
-      calculer() {
-        const s = L.s, k = s.k; s.r = P.vent({ S: s.proj.S * k * k, zc: s.proj.zc * k, masse: s.mp.m * k ** 3, bras: s.bras * k, Cx: s.Cx, v: s.kmh / 3.6, mu: mat().mu });
-        if (s.phase !== 'attente' && s.phase !== 'souffle') return;
-        s.phase = L.marche ? 'souffle' : s.phase;
-      },
-      lancer() { if (L.s.phase === 'attente') L.s.phase = 'souffle'; },
+      lancer() { L.s.phase = 'marche'; for (const b of L.s.S.corps) b.reveiller(); },
       pas(dt) {
-        const s = L.s, r = s.r, U = 40 + s.kmh * 0.8, etendue = 3 * s.R + 40;
-        for (const p of s.parts) {
-          let va = U, vu = 0; const x = p.a, y = p.u, r2 = x * x + y * y, R2 = s.R * s.R;
-          if (p.z < s.H * 1.05 && r2 > 1e-6) { const k = Math.min(1, R2 / r2); va = U * (1 - k * (x * x - y * y) / Math.max(r2, 1e-6)); vu = -U * 2 * k * x * y / Math.max(r2, 1e-6); if (r2 < R2) { const l = Math.sqrt(r2); p.u += (y >= 0 ? 1 : -1) * (s.R - l) * 0.5; } }
-          p.a += va * dt; p.u += vu * dt; p.vit = Math.hypot(va, vu) / U;
-          if (p.a > etendue || Math.abs(p.u) > s.R * 4 + 40) Object.assign(p, this.graine(s, false));
-        }
-        if (s.phase === 'souffle' && s.kmh > 0) {
-          s.duree = (s.duree || 0) + dt;
-          if (r.bascule && s.duree > 0.8) {
-            const h = s.c.appui(); let best = null;
-            for (let i = 0; i < h.length; i++) { const A = h[i], B = h[(i + 1) % h.length], e = [B[0] - A[0], B[1] - A[1]], l = Math.hypot(e[0], e[1]); if (l < 1e-9) continue; const n = [e[1] / l, -e[0] / l], sc = n[0] * s.d[0] + n[1] * s.d[1]; if (!best || sc > best.sc) best = { sc, ax: { a: [A[0], A[1], 0], u: [-n[1], n[0], 0], h: [n[0], n[1], 0] } }; }
-            if (best) { s.ax = best.ax; s.phase = 'bascule'; s.w = 0; }
-          } else if (r.glisse && !r.bascule && s.duree > 0.8) s.phase = 'glisse';
-        } else if (s.phase === 'bascule') {
-          const k = s.k, d = s.c.dynamique(s.ax), J = d.J * k ** 5, Mg = d.couple * k ** 4, Mv = r.F * s.proj.zc * k / 1000;
-          s.w += Math.max(0.05, (Mv + Mg) / J) * dt; const reste = s.c.angleContact(s.ax), da = s.w * dt / Math.sqrt(k);
-          if (da >= reste) { s.c.tourner(s.ax, reste); s.c.poser(0); s.phase = 'renverse'; } else { s.c.tourner(s.ax, da); s.c.poser(0); }
-        } else if (s.phase === 'glisse') {
-          const a = (r.F - mat().mu * r.W) / (s.mp.m * s.k ** 3); s.vg = (s.vg || 0) + a * dt; const dx = s.vg * 1000 * dt / s.k; s.glisse += dx; s.c.t = V.add(s.c.t, V.mul(s.d, dx));
-          if (s.glisse > 2 * s.c.taille + 30) s.phase = 'parti';
-        }
+        const s = L.s; soufflerVent(s, dt);
+        if (s.phase !== 'marche') return;
+        s.t += dt; s.S.avancer(dt); limiter(s.S);
+        for (const b of casseEnCours(s.S)) s.casses.push(b.nom);
+        if (s.S.corps.every(b => b.parti || b.fixe)) { s.phase = 'fini'; L.marche = false; }
       },
       dessin() {
-        const s = L.s, r = s.r, fant = [], d = s.d, e1 = V.norm(V.cross([0, 0, 1], d)), U = s.kmh > 0;
-        if (U) for (const p of s.parts) {
-          const w = [s.centre[0] + d[0] * p.a + e1[0] * p.u, s.centre[1] + d[1] * p.a + e1[1] * p.u, p.z], l = 3 + 5 * (p.vit || 1), q = V.sub(w, V.mul(d, l));
-          const c = Math.min(1, Math.max(0, ((p.vit || 1) - 0.6) / 1.2)); fant.push({ seg: [...q, ...w], c: [0.2 + 0.75 * c, 0.5 - 0.3 * c, 1 - 0.85 * c, 0.75] });
+        const s = L.s, d = dessinScene(s.S, true);
+        dessinVent(s, d.deco.fant);
+        if (s.vu && s.kmh > 0) {
+          const b = s.vu.b, g = b.pt([0, 0, 0]), lf = Math.max(8, Math.min(60, 10 + 25 * s.r.F / Math.max(s.r.W, 1e-9)));
+          fleche(V.sub(g, V.mul(s.d, lf + b.rayon)), V.sub(g, V.mul(s.d, b.rayon)), ROUGE, d.deco.fant);
         }
-        const G = s.c.G(), zc = s.proj.zc, pa = [G[0], G[1], Math.max(0.5, zc * (s.phase === 'attente' || s.phase === 'souffle' ? 1 : 0.5))];
-        if (U && (s.phase === 'souffle' || s.phase === 'attente')) { const lf = clamp(10 + 25 * r.F / Math.max(r.W, 1e-9) / 2, 6, 60); fleche(V.sub(pa, V.mul(d, lf + s.c.taille / 2)), V.sub(pa, V.mul(d, s.c.taille / 2)), ROUGE, fant); }
-        fleche(G, V.sub(G, [0, 0, clamp(10 + s.c.taille * 0.3, 8, 40)]), BLEU, fant);
-        if (s.phase !== 'glisse' && s.phase !== 'parti') { const h = s.c.appui(); if (h.length >= 2) fant.push({ seg: polygone(h, 0.08), c: s.phase === 'bascule' || s.phase === 'renverse' ? ROUGE : VERT }); }
-        return { items: [item(s.pc, s.c.R, s.c.t)], deco: { fant, poig: [{ id: '__g', fixe: true, p: G, c: JAUNE, t: 10 }] } };
+        return d;
       },
       resultats() {
-        const s = L.s, r = s.r, k = s.k, ech = k > 1 ? ' (réel, échelle 1/' + k + ')' : '';
-        const verdict = s.kmh === 0 ? 'Pas de vent.' : r.bascule ? '<b style="color:var(--erreur)">Elle bascule</b> : le moment du vent dépasse celui du poids.' : r.glisse ? '<b style="color:var(--alerte)">Elle glisse</b> : la poussée dépasse le frottement.' : '<b style="color:var(--ok)">Elle tient</b>.';
+        const s = L.s; if (!s.vu) return 'Aucune pièce.';
+        const r = s.r, k = s.k, ech = k > 1 ? ' (grandeur réelle, échelle 1/' + k + ')' : '';
+        const verdict = s.kmh === 0 ? 'Pas de vent.' : r.bascule ? '<b style="color:var(--erreur)">Elle doit basculer</b> : le moment du vent dépasse celui du poids.' : r.glisse ? '<b style="color:var(--alerte)">Elle doit glisser</b> : la poussée dépasse le frottement.' : '<b style="color:var(--ok)">Elle doit tenir.</b>';
         return 'Vent ' + s.kmh + ' km/h = ' + f(s.kmh / 3.6, 1) + ' m/s · pression dynamique q = ½ ρ v² = <b>' + f(r.q, 1) + ' Pa</b>' +
-          '<br>Surface au vent S = <b>' + (k > 1 ? f(s.proj.S * k * k / 1e6, 2) + ' m²' : f(s.proj.S / 100, 2) + ' cm²') + '</b>' + ech + ' · Cx = ' + f(s.Cx, 2) +
-          '<br>Poussée F = q · Cx · S = <b>' + fN(r.F) + '</b> · poids P = m g = <b>' + fN(r.W) + '</b> (' + fM(s.mp.m * k ** 3) + ')' +
-          '<br>Moment du vent F × ' + f(s.proj.zc * k / 1000, 3) + ' m = ' + fNm(r.Mv) + ' · moment du poids P × ' + f(s.bras * k / 1000, 3) + ' m = ' + fNm(r.Mr) +
-          '<br>Elle glisserait à partir de <b>' + f(r.vGlisse * 3.6, 0) + ' km/h</b> (frottement μ = ' + f(mat().mu, 2) + ') et basculerait à partir de <b>' + (isFinite(r.vBascule) ? f(r.vBascule * 3.6, 0) + ' km/h' : '—') + '</b><br>' + verdict;
+          '<br><b>' + s.vu.b.nom + '</b> : surface au vent S = <b>' + (k > 1 ? f(s.vu.S * k * k / 1e6, 2) + ' m²' : f(s.vu.S / 100, 2) + ' cm²') + '</b>' + ech + ' · Cx = ' + f(s.Cx, 2) +
+          '<br>Poussée F = q · Cx · S = <b>' + fN(r.F) + '</b> · poids P = m g = <b>' + fN(r.W) + '</b> (' + fM(s.vu.b.m * k ** 3) + ')' +
+          '<br>Moment du vent ' + fNm(r.Mv) + ' · moment du poids ' + fNm(r.Mr) +
+          '<br>Elle glisserait à partir de <b>' + f(r.vGlisse * 3.6, 0) + ' km/h</b> (frottement μ = ' + f(mat().mu, 2) + ') et basculerait à partir de <b>' + (isFinite(r.vBascule) ? f(r.vBascule * 3.6, 0) + ' km/h' : '—') + '</b><br>' + verdict + (k > 1 ? '<br><i>L’animation montre le comportement de l’objet réel : comme dans une vraie soufflerie, la maquette reçoit une poussée divisée par l’échelle.</i>' : '') +
+          '<br><br>' + s.S.corps.map(ligneCorps).join('<br>');
       },
-      physique: '<p>Le vent exerce une <b>pression dynamique</b> q = ½ ρ v² (ρ = 1,225 kg/m³ pour l’air). La poussée vaut F = q × Cx × S : S est la surface vue par le vent, Cx dépend de la forme (un bloc freine l’air bien plus qu’une forme profilée).</p><p>La pièce <b>glisse</b> si F dépasse le frottement μ × P ; elle <b>bascule</b> si le moment du vent (F × hauteur du centre de poussée) dépasse le moment du poids (P × distance au bord). La vitesse double → la poussée est multipliée par 4.</p><p>À l’échelle : un bâtiment 100 fois plus grand reçoit 10 000 fois plus de vent, mais pèse 1 000 000 de fois plus : les grands ouvrages sont plus stables que leurs maquettes. Les règles de calcul réelles du vent sur les bâtiments sont celles de l’Eurocode 1.</p>'
+      boutons: () => L.s.phase !== 'attente' ? [['Garder les positions', () => garderPositions(L.s.S)]] : [],
+      physique: '<p>Le vent exerce une <b>pression dynamique</b> q = ½ ρ v² (ρ = 1,225 kg/m³ pour l’air). La poussée vaut F = q × Cx × S : S est la surface vue par le vent, Cx dépend de la forme (un bloc freine l’air bien plus qu’une forme profilée).</p><p>La pièce <b>glisse</b> si F dépasse le frottement μ × P ; elle <b>bascule</b> si le moment du vent dépasse celui du poids. La vitesse double → la poussée est multipliée par 4.</p><p>À l’échelle : un bâtiment 100 fois plus grand reçoit 10 000 fois plus de vent, mais pèse 1 000 000 de fois plus : les grands ouvrages sont plus stables que leurs maquettes. Les règles de calcul réelles du vent sur les bâtiments sont celles de l’Eurocode 1.</p>'
     };
-
-    /* ---------- 4. Poulies et palans ---------- */
+    /* ---------- 5. Poulies et palans ---------- */
     const SYSTEMES = { fixe: { nom: 'Poulie fixe (1 brin)', brins: 1, haut: 1, bas: 0 }, mobile: { nom: 'Poulie mobile (2 brins)', brins: 2, haut: 1, bas: 1 }, palan4: { nom: 'Palan à 4 brins (moufle)', brins: 4, haut: 2, bas: 2 }, palan6: { nom: 'Palan à 6 brins', brins: 6, haut: 3, bas: 3 } };
     EXP.poulies = {
-      titre: 'Poulies et palans', groupe: 'Mécanismes', icone: 'phPoulie',
+      titre: 'Poulies et palans', court: 'Poulies', groupe: 'Mécanismes', icone: 'phPoulie',
       intro: 'On soulève une charge avec une corde. Avec plusieurs <b>brins</b> qui portent la charge, l’effort à fournir est divisé… mais il faut tirer plus de corde. Le travail (force × distance) reste le même, aux frottements près.',
       besoin: () => null,
       reglages(el) {
@@ -318,9 +423,9 @@
       physique: '<p>Une <b>poulie fixe</b> change seulement la direction de l’effort. Une <b>poulie mobile</b> partage la charge entre deux brins : chacun ne porte que la moitié du poids. Un <b>palan</b> à n brins divise l’effort par n.</p><p>Rien n’est gratuit : pour monter la charge de h, il faut tirer n × h de corde. Le <b>travail</b> W = F × d est le même (aux frottements près) : on échange de la force contre de la distance. Chaque poulie perd un peu d’énergie (rendement η) : l’effort réel vaut P / (n × η<sup>k</sup>).</p><p>Sur un chantier : une chèvre, un palan, une grue utilisent ce principe.</p>'
     };
 
-    /* ---------- 5. Engrenages ---------- */
+    /* ---------- 6. Engrenages ---------- */
     EXP.engrenages = {
-      titre: 'Engrenages qui tournent', groupe: 'Mécanismes', icone: 'phEngrenage',
+      titre: 'Engrenages qui tournent', court: 'Engrenages', groupe: 'Mécanismes', icone: 'phEngrenage',
       intro: 'Les roues dentées qui ont le <b>même module</b> et le bon <b>entraxe</b> (a = m × (Z₁ + Z₂) / 2) engrènent : la roue menante (celle que tu as cliquée) entraîne les autres. Deux roues qui engrènent tournent en <b>sens contraires</b> ; la plus grande tourne moins vite mais avec plus de couple.',
       besoin: () => api.objets().filter(o => estRoue(o) && o.vis !== false).length >= 2 ? null : 'Il faut au moins deux roues dentées (Créer › Paramétrique › Roue dentée).',
       exemple: () => { const a = api.creer('engrenage', [-24, 0, 0]), b = api.creer('engrenage', [24, 0, 0]); a.etat.engrenage.Z = 16; b.etat.engrenage.Z = 32; a.etat.engrenage.m = 2; b.etat.engrenage.m = 2; b.pos = [24, 0, 0]; api.choisir(a.id); api.valider(); },
@@ -379,101 +484,137 @@
       physique: '<p>Le <b>module</b> m fixe la taille des dents : deux roues n’engrènent que si elles ont le même. Le diamètre primitif vaut d = m × Z, donc l’<b>entraxe</b> de deux roues est a = m × (Z₁ + Z₂) / 2.</p><p>Les dents passent une à une : N₁ × Z₁ = N₂ × Z₂. Le <b>rapport de réduction</b> r = Z₁ / Z₂ = N₂ / N₁. La puissance se conserve (aux pertes près) : ce qu’on perd en vitesse, on le gagne en <b>couple</b> (C₂ = C₁ × Z₂ / Z₁).</p>'
     };
 
-    /* ---------- 6. Vissage et serrage ---------- */
+    /* ---------- 7. Vissage et serrage ---------- */
     EXP.vissage = {
-      titre: 'Vissage et serrage', groupe: 'Mécanismes', icone: 'phVis',
-      intro: 'L’écrou se visse sur la vis <b>seulement si le filetage est le même</b> (diamètre, pas, sens). À chaque tour, il avance d’<b>un pas</b>. Une fois en appui, on le serre : l’effort tire sur la vis… jusqu’à la casser si elle n’est pas assez résistante.',
-      besoin: () => api.objets().some(o => o.type === 'vis') && api.objets().some(o => o.type === 'ecrou') ? null : 'Il faut une vis et un écrou (Créer › Visserie).',
+      titre: 'Vissage et serrage', court: 'Vissage', groupe: 'Mécanismes', icone: 'phVis',
+      intro: 'Chaque écrou se visse sur sa vis <b>seulement si le filetage est le même</b> (diamètre, pas, sens). À chaque tour, il avance d’<b>un pas</b>. Une fois en appui, on serre : l’effort tire sur la vis… jusqu’à la casser si elle n’est pas assez résistante. <b>Toutes les paires du projet</b> sont essayées à la fois.',
+      besoin: () => api.objets().some(o => o.type === 'vis' && o.vis !== false) && api.objets().some(o => o.type === 'ecrou' && o.vis !== false) ? null : 'Il faut au moins une vis et un écrou (Créer › Visserie).',
       exemple: () => { const v = api.creer('vis', [0, 0, 0]); v.etat.l = 30; const e = api.creer('ecrou', [0, 0, 0]); e.pos = [0, 0, X.N[8].k + 30 + 2]; api.choisir(v.id); api.valider(); },
       reglages(el) { curseur(el, 'Couple de serrage', L.s, 'C', 0, 60, 0.5, 'N·m', () => this.calculer()); },
       init() {
-        const vis = api.objets().filter(o => o.type === 'vis'), ecr = api.objets().filter(o => o.type === 'ecrou'), anc = L.s || {};
-        let paire = null;
-        for (const e of ecr) for (const v of vis) { const d = Math.hypot(e.pos[0] - v.pos[0], e.pos[1] - v.pos[1]); if (!paire || d < paire.d) paire = { v, e, d }; }
-        const s = { C: anc.C || 5, phase: 'attente', paire };
-        if (paire) {
-          const v = paire.v, e = paire.e, ev = X.propre(v.etat, false), ee = X.propre(e.etat, true), T0 = X.N[ev.d];
-          const k = ev.tete === 'hex' ? T0.k : ev.tete === 'chc' ? ev.d : 0;
-          Object.assign(s, { ev, ee, pv: piece(v), pe: piece(e), zTete: v.pos[2] + k, zBout: v.pos[2] + k + ev.l, z: e.pos[2], ok: P.compatibles(ev, ee), axe: paire.d < 0.3 * ev.d && [v, e].every(o => Math.abs(o.rot[0] % 360) < 0.5 && Math.abs(o.rot[1] % 360) < 0.5), tours: 0 });
-          s.z = Math.min(s.z, s.zBout); s.z0 = s.z;
+        const anc = L.s || {}, vis = api.objets().filter(o => o.type === 'vis' && o.vis !== false), ecr = api.objets().filter(o => o.type === 'ecrou' && o.vis !== false);
+        /* on marie chaque écrou à la vis la plus proche, la plus proche paire d'abord */
+        const cand = [];
+        for (const e of ecr) for (const v of vis) cand.push({ v, e, d: Math.hypot(e.pos[0] - v.pos[0], e.pos[1] - v.pos[1]) });
+        cand.sort((a, b) => a.d - b.d);
+        const prisV = new Set(), prisE = new Set(), paires = [];
+        for (const c of cand) {
+          if (prisV.has(c.v.id) || prisE.has(c.e.id)) continue;
+          prisV.add(c.v.id); prisE.add(c.e.id);
+          const ev = X.propre(c.v.etat, false), ee = X.propre(c.e.etat, true), k = ev.tete === 'hex' ? X.N[ev.d].k : ev.tete === 'chc' ? ev.d : 0;
+          const p = { v: c.v, e: c.e, d: c.d, ev, ee, pv: piece(c.v), pe: piece(c.e), zTete: c.v.pos[2] + k, zBout: c.v.pos[2] + k + ev.l, ok: P.compatibles(ev, ee), tours: 0, phase: 'attente', choc: 0, serre: 0 };
+          p.axe = c.d < 0.3 * ev.d && [c.v, c.e].every(o => Math.abs(o.rot[0] % 360) < 0.5 && Math.abs(o.rot[1] % 360) < 0.5);
+          p.z = Math.min(c.e.pos[2], p.zBout); p.z0 = p.z;
+          paires.push(p);
         }
-        L.s = s; if (paire) this.calculer();
+        const seules = [...vis, ...ecr].filter(o => !prisV.has(o.id) && !prisE.has(o.id)).map(o => piece(o));
+        L.s = { C: anc.C || 5, paires, seules, phase: 'attente' };
+        this.calculer();
       },
-      calculer() { const s = L.s; if (!s.paire) return; s.r = P.vissage({ d: s.ev.d, pas: s.ev.pas, C: s.C, mat: mat() }); },
-      lancer() { const s = L.s; if (!s.paire || !s.axe) return; if (s.phase === 'attente') s.phase = s.ok ? 'visse' : 'bloque'; else if (s.phase === 'appui') s.phase = 'serre'; },
+      calculer() { const s = L.s; for (const p of s.paires) p.r = P.vissage({ d: p.ev.d, pas: p.ev.pas, C: s.C, mat: mat() }); },
+      lancer() {
+        const s = L.s; let bouge = false;
+        for (const p of s.paires) {
+          if (!p.axe) continue;
+          if (p.phase === 'attente') { p.phase = p.ok ? 'visse' : 'bloque'; bouge = true; }
+          else if (p.phase === 'appui') { p.phase = 'serre'; bouge = true; }
+        }
+        s.phase = bouge ? 'marche' : s.phase;
+      },
       pas(dt) {
-        const s = L.s; if (!s.paire) return;
-        const P0 = s.ev.pas, vit = Math.max(1.5, (s.z0 - s.zTete) / P0 / 5) * 2 * Math.PI;   // au moins 1,5 tour par seconde, et pas plus de 5 s pour descendre
-        if (s.phase === 'visse') { const da = vit * dt; s.z -= P0 * da / (2 * Math.PI); s.tours += da / (2 * Math.PI); if (s.z <= s.zTete) { s.z = s.zTete; s.phase = 'appui'; L.marche = false; } }
-        else if (s.phase === 'bloque') { s.choc = (s.choc || 0) + dt; if (s.choc > 1.2) { s.phase = 'refus'; L.marche = false; } }
-        else if (s.phase === 'serre') { s.serre = Math.min(1, (s.serre || 0) + dt / 1.5); if (s.serre >= 1) { s.phase = s.r.casse ? 'casse' : 'serre-ok'; L.marche = false; } }
+        const s = L.s; let bouge = false;
+        for (const p of s.paires) {
+          if (p.phase === 'visse') {
+            bouge = true; const vit = Math.max(1.5, (p.z0 - p.zTete) / p.ev.pas / 5) * 2 * Math.PI, da = vit * dt;   // au moins 1,5 tour/s, et au plus 5 s pour descendre
+            p.z -= p.ev.pas * da / (2 * Math.PI); p.tours += da / (2 * Math.PI);
+            if (p.z <= p.zTete) { p.z = p.zTete; p.phase = 'appui'; }
+          } else if (p.phase === 'bloque') { bouge = true; p.choc += dt; if (p.choc > 1.2) p.phase = 'refus'; }
+          else if (p.phase === 'serre') { bouge = true; p.serre = Math.min(1, p.serre + dt / 1.5); if (p.serre >= 1) p.phase = p.r.casse ? 'casse' : 'serre-ok'; }
+        }
+        if (!bouge) { s.phase = 'arret'; L.marche = false; }
       },
       dessin() {
-        const s = L.s; if (!s.paire) return { items: [], deco: {} };
-        const sens = s.ev.gauche ? -1 : 1, ang = sens * 2 * Math.PI * (s.z - s.paire.v.pos[2]) / s.ev.pas + (s.phase === 'bloque' ? Math.sin((s.choc || 0) * 40) * 0.15 : 0);
-        const items = [item(s.pv, s.pv.R0, s.pv.t0)];
-        const t = s.phase === 'casse' ? [s.pe.t0[0] + 3, s.pe.t0[1], s.z + 4] : [s.pe.t0[0], s.pe.t0[1], s.z];
-        items.push(item(s.pe, s.axe ? P.rot([0, 0, 1], ang) : s.pe.R0, s.axe ? [s.paire.v.pos[0], s.paire.v.pos[1], t[2]] : s.pe.t0));
-        const fant = []; if (s.phase === 'serre' || s.phase === 'serre-ok' || s.phase === 'casse') { const x = s.paire.v.pos; fleche([x[0], x[1], s.zTete + 2], [x[0], x[1], s.zBout + 12], s.phase === 'casse' ? ROUGE : [0.9, 0.5, 0.05, 1], fant); }
+        const s = L.s, items = [], fant = [];
+        for (const pc of s.seules) items.push(item(pc, pc.R0, pc.t0));
+        for (const p of s.paires) {
+          items.push(item(p.pv, p.pv.R0, p.pv.t0));
+          const sens = p.ev.gauche ? -1 : 1, ang = sens * 2 * Math.PI * (p.z - p.v.pos[2]) / p.ev.pas + (p.phase === 'bloque' ? Math.sin(p.choc * 40) * 0.15 : 0);
+          const dz = p.phase === 'casse' ? 4 : 0, dx = p.phase === 'casse' ? 3 : 0;
+          items.push(p.axe ? item(p.pe, P.rot([0, 0, 1], ang), [p.v.pos[0] + dx, p.v.pos[1], p.z + dz]) : item(p.pe, p.pe.R0, p.pe.t0));
+          if (p.phase === 'serre' || p.phase === 'serre-ok' || p.phase === 'casse') fleche([p.v.pos[0], p.v.pos[1], p.zTete + 2], [p.v.pos[0], p.v.pos[1], p.zBout + 12], p.phase === 'casse' ? ROUGE : [0.9, 0.5, 0.05, 1], fant);
+        }
         return { items, deco: { fant } };
       },
       resultats() {
-        const s = L.s; if (!s.paire) return 'Aucune paire vis / écrou.';
-        const dv = X.designation(s.ev, false), de = X.designation(s.ee, true);
-        let h = 'Vis : ' + dv + '<br>Écrou : ' + de + '<br>';
-        if (!s.axe) return h + '<span style="color:var(--alerte)">L’écrou n’est pas dans l’axe de la vis.</span>';
-        if (!s.ok) {
-          const p = []; if (+s.ev.d !== +s.ee.d) p.push('diamètres différents (M' + f(s.ev.d, 1) + ' et M' + f(s.ee.d, 1) + ')'); if (+s.ev.pas !== +s.ee.pas) p.push('pas différents (' + f(s.ev.pas, 2) + ' et ' + f(s.ee.pas, 2) + ' mm)'); if (!!s.ev.gauche !== !!s.ee.gauche) p.push('sens de filet différents');
-          return h + '<b style="color:var(--erreur)">L’écrou ne prend pas</b> : ' + p.join(', ') + '. Les filets ne s’emboîtent pas.';
-        }
-        h += 'Même filetage : <b>l’écrou se visse</b>. Un tour = un pas = ' + f(s.ev.pas, 2) + ' mm.<br>Tours faits : <b>' + f(s.tours, 1) + '</b> pour descendre de ' + f(s.z0 - s.z, 1) + ' mm';
-        if (s.phase === 'appui' || s.phase === 'serre' || s.phase === 'serre-ok' || s.phase === 'casse') {
-          const r = s.r;
-          h += '<br><br>Serrage à ' + f(s.C, 1) + ' N·m → effort dans la vis F ≈ C / (0,2 d) = <b>' + fN(r.F) + '</b>' +
-            '<br>Section résistante As = ' + f(r.As, 1) + ' mm² → contrainte σ = F / As = <b>' + f(r.sigma, 0) + ' MPa</b> (' + mat().nom + ' : rupture vers ' + mat().sr + ' MPa)' +
-            '<br>Couple qui casse la vis : environ <b>' + f(r.Crup, 1) + ' N·m</b>';
-          if (s.phase === 'serre-ok') h += '<br><b style="color:var(--ok)">Serré sans casser.</b>';
-          if (s.phase === 'casse') h += '<br><b style="color:var(--erreur)">La vis casse</b> au fond du filet, juste sous l’écrou.';
-          if (s.phase === 'appui') h += '<br><i>Règle le couple, puis « Lancer » pour serrer.</i>';
-        }
-        return h;
+        const s = L.s; if (!s.paires.length) return 'Aucune paire vis / écrou : pose une vis et un écrou.';
+        const blocs = s.paires.map((p, i) => {
+          let h = '<b>' + p.v.nom + '</b> (' + X.designation(p.ev, false) + ')<br><b>' + p.e.nom + '</b> (' + X.designation(p.ee, true) + ')<br>';
+          if (!p.axe) return h + '<span style="color:var(--alerte)">L’écrou n’est pas dans l’axe de la vis.</span>';
+          if (!p.ok) {
+            const q = []; if (+p.ev.d !== +p.ee.d) q.push('diamètres différents (M' + f(p.ev.d, 1) + ' et M' + f(p.ee.d, 1) + ')'); if (+p.ev.pas !== +p.ee.pas) q.push('pas différents (' + f(p.ev.pas, 2) + ' et ' + f(p.ee.pas, 2) + ' mm)'); if (!!p.ev.gauche !== !!p.ee.gauche) q.push('sens de filet différents');
+            return h + '<b style="color:var(--erreur)">L’écrou ne prend pas</b> : ' + q.join(', ') + '. Les filets ne s’emboîtent pas.';
+          }
+          h += 'Même filetage : <b>il se visse</b>. Un tour = un pas = ' + f(p.ev.pas, 2) + ' mm · tours faits : <b>' + f(p.tours, 1) + '</b> pour descendre de ' + f(p.z0 - p.z, 1) + ' mm';
+          if (['appui', 'serre', 'serre-ok', 'casse'].includes(p.phase)) {
+            const r = p.r;
+            h += '<br>Serrage à ' + f(s.C, 1) + ' N·m → F ≈ C / (0,2 d) = <b>' + fN(r.F) + '</b> · As = ' + f(r.As, 1) + ' mm² → σ = <b>' + f(r.sigma, 0) + ' MPa</b> · casse vers <b>' + f(r.Crup, 1) + ' N·m</b>';
+            if (p.phase === 'serre-ok') h += '<br><b style="color:var(--ok)">Serré sans casser.</b>';
+            if (p.phase === 'casse') h += '<br><b style="color:var(--erreur)">La vis casse</b> au fond du filet, juste sous l’écrou.';
+            if (p.phase === 'appui') h += '<br><i>Règle le couple, puis « Lancer » pour serrer.</i>';
+          }
+          void i; return h;
+        });
+        return blocs.join('<hr style="border:0;border-top:1px solid var(--trait);margin:8px 0">') +
+          (s.seules.length ? '<br><i>' + s.seules.length + ' pièce' + (s.seules.length > 1 ? 's de visserie sont seules' : ' de visserie est seule') + ' (pas de partenaire).</i>' : '');
       },
       boutons() {
-        const s = L.s; if (!s.paire || s.axe) return [];
-        return [['Mettre l’écrou dans l’axe de la vis', () => { const v = s.paire.v, e = s.paire.e; e.rot = [0, 0, 0]; v.rot[0] = v.rot[1] = 0; e.pos = [v.pos[0], v.pos[1], s.zBout + 2]; api.valider(); recommencer(); }]];
+        const s = L.s, mal = s.paires.filter(p => !p.axe);
+        if (!mal.length) return [];
+        return [[mal.length > 1 ? 'Mettre les écrous dans l’axe' : 'Mettre l’écrou dans l’axe de la vis', () => {
+          for (const p of mal) { p.e.rot = [0, 0, 0]; p.v.rot[0] = p.v.rot[1] = 0; p.e.pos = [p.v.pos[0], p.v.pos[1], p.zBout + 2]; }
+          api.valider(); recommencer();
+        }]];
       },
       physique: '<p>Une vis est un <b>plan incliné enroulé</b> : en tournant d’un tour, l’écrou avance d’un <b>pas</b>. Il faut le même diamètre, le même pas et le même sens de filet pour que les filets s’emboîtent.</p><p>En serrant avec un couple C, on tire sur la vis avec une force F ≈ C / (0,2 × d) (0,2 tient compte des frottements). Cette force se répartit sur la <b>section résistante</b> As du noyau de la vis : σ = F / As. Si σ dépasse la résistance du matériau, la vis casse. C’est pour cela qu’on serre « au couple », avec une clé dynamométrique.</p>'
     };
 
-    /* ---------- 7. Flexion : déformation et rupture ---------- */
+    /* ---------- 8. Flexion : déformation et rupture ---------- */
     EXP.flexion = {
-      titre: 'Flexion : déformation et rupture', groupe: 'Résistance', icone: 'phFlexion',
-      intro: 'La pièce choisie est posée sur <b>deux appuis</b> et chargée en son milieu, comme une poutre. Elle <b>fléchit</b> (couleurs : rouge = étirée, bleu = comprimée) ; si la contrainte atteint la résistance du matériau, elle <b>casse</b>.',
+      titre: 'Flexion : déformation et rupture', court: 'Flexion', groupe: 'Résistance', icone: 'phFlexion',
+      intro: 'La pièce choisie devient une <b>poutre</b>. Choisis comment elle est tenue — posée sur deux appuis, encastrée d’un seul côté (un balcon), ou encastrée aux deux bouts — puis charge-la. Elle <b>fléchit</b> (rouge = fibre étirée, bleu = fibre comprimée) et, si la contrainte atteint la résistance du matériau, elle <b>casse</b>. Son <b>poids propre</b> la fait déjà fléchir toute seule.',
       besoin: () => cible() ? null : 'Pose une pièce longue (une poutre) sur le plateau, puis clique-la.',
       reglages(el) {
-        curseur(el, 'Charge au milieu', L.s, 'kg', 0, Math.max(1, Math.ceil(L.s.r0 ? L.s.r0.Frupture / P.g * 1.3 : 10)), Math.max(0.01, Math.ceil(L.s.r0 ? L.s.r0.Frupture / P.g * 1.3 : 10) / 200), 'kg', () => { L.s.phase = L.s.phase === 'casse' ? 'attente' : L.s.phase; this.calculer(); });
+        liste(el, 'Comment elle est tenue', L.s.appui, Object.entries(P.APPUIS).map(([k, a]) => [k, a.nom]), v => { L.s.appui = v; this.init(true); api.panneau(); });
+        coche(el, 'Compter son poids propre', L.s, 'poids', () => { L.s.phase = 'attente'; this.calculer(); });
+        const max = Math.max(1, Math.ceil((L.s.kgRup || 10) * 1.3));
+        curseur(el, L.s.appui === 'console' ? 'Charge au bout' : 'Charge au milieu', L.s, 'kg', 0, max, Math.max(0.01, max / 200), 'kg', () => { if (L.s.phase === 'casse') L.s.phase = 'attente'; this.calculer(); });
       },
-      init() {
-        const o = cible(), pc = piece(o), anc = L.s || {}, wm = monde(pc, pc.R0, pc.t0), b = boite(wm), dx = b.hi[0] - b.lo[0], dy = b.hi[1] - b.lo[1], axe = dx >= dy ? 0 : 1;
-        const lo = b.lo[axe], hi = b.hi[axe], long = hi - lo, marge = long * 0.05, s1 = lo + marge, s2 = hi - marge, mil = (lo + hi) / 2;
-        const sec = P.section(wm, axe, mil + 1e-4 * long);
+      init(garder) {
+        const o = cible(), pc = piece(o), a = garder && L.s ? L.s : (L.s || {}), wm = monde(pc, pc.R0, pc.t0), b = boite(wm);
+        const axe = (b.hi[0] - b.lo[0]) >= (b.hi[1] - b.lo[1]) ? 0 : 1, lo = b.lo[axe], hi = b.hi[axe], long = hi - lo;
+        const appui = a.appui || 'simple', marge = appui === 'simple' ? long * 0.05 : 0, s1 = lo + marge, s2 = hi - marge;
+        const xr = appui === 'console' ? s1 + 0.04 * long : (s1 + s2) / 2;        // là où elle cassera : au droit de l'encastrement, ou au milieu
+        const sec = P.section(wm, axe, appui === 'console' ? s1 + 1e-3 * long : (lo + hi) / 2 + 1e-4 * long);
         /* une pièce simple (un pavé : 8 sommets) ne peut pas se courber : on la recoupe en tranches fines le long de la portée */
-        const fin = affiner(wm, axe, Array.from({ length: 47 }, (_, k) => lo + (k + 1) * long / 48), mil); fin.lissage = pc.m.lissage || 0;
-        L.s = { pc, wm: fin, b, axe, s1, s2, L: s2 - s1, mil, sec, kg: anc.kg || 0, phase: 'attente', hauteur: b.hi[2] - b.lo[2], zh: Math.max(25, 0.3 * (s2 - s1)) };   // zh : la poutre est montée sur deux tréteaux
-        if (!sec || !(sec.I > 0)) { L.s.erreur = 'Pas de section mesurable au milieu de la pièce (elle doit être fermée et traverser son milieu).'; return; }
+        const fin = affiner(wm, axe, Array.from({ length: 47 }, (_, k) => lo + (k + 1) * long / 48), xr); fin.lissage = pc.m.lissage || 0;
+        const mp = masseDe(pc);
+        L.s = { pc, wm: fin, b, axe, appui, s1, s2, L: s2 - s1, xr, sec, mp, kg: a.kg || 0, poids: a.poids !== false, phase: 'attente', hauteur: b.hi[2] - b.lo[2], zh: Math.max(25, 0.3 * long) };
+        if (!sec || !(sec.I > 0)) { L.s.erreur = 'Pas de section mesurable à cet endroit de la pièce (elle doit être fermée et traverser le plan de coupe).'; return; }
         this.calculer();
-        L.s.r0 = P.flexion({ F: 1, L: L.s.L, sec, mat: mat() });
       },
+      /* le poids propre, réparti le long de la portée (N/mm) */
+      q() { const s = L.s; return s.poids ? s.mp.m * P.g / Math.max(1e-6, s.L) : 0; },
       calculer() {
         const s = L.s; if (s.erreur) return;
-        s.r = P.flexion({ F: s.kg * P.g, L: s.L, sec: s.sec, mat: mat() }); s.r0 = P.flexion({ F: 1, L: s.L, sec: s.sec, mat: mat() });
+        const o = { F: s.kg * P.g, q: this.q(), L: s.L, sec: s.sec, mat: mat(), appui: s.appui };
+        s.r = P.poutre(o); s.kgRup = P.poutre(Object.assign({}, o, { F: 0 })).Frupture / P.g;
         if (s.r.casse && s.phase !== 'casse') { s.phase = 'casse'; s.tc = 0; if (!L.marche) animer(); }   // cassée au curseur : on montre la rupture
         s.cache = null;
       },
-      lancer() { const s = L.s; if (s.erreur) return; s.phase = 'charge'; s.kg = 0; },
+      lancer() { const s = L.s; if (s.erreur) return; s.phase = 'charge'; s.kg = 0; this.calculer(); },
       pas(dt) {
         const s = L.s; if (s.erreur) return;
-        if (s.phase === 'charge') { const kgR = s.r0.Frupture / P.g; s.kg = Math.min(kgR * 1.0001, s.kg + kgR * dt / 5); this.calculer(); if (s.phase !== 'casse' && s.kg >= kgR) { s.phase = 'casse'; s.tc = 0; } }
+        if (s.phase === 'charge') { const k = Math.max(0.001, s.kgRup); s.kg = Math.min(k * 1.0001, s.kg + k * dt / 5); this.calculer(); if (s.phase !== 'casse' && s.kg >= k) { s.phase = 'casse'; s.tc = 0; } }
         else if (s.phase === 'casse') { s.tc = Math.min(1, (s.tc || 0) + dt * 1.5); if (s.tc >= 1) L.marche = false; }
         else L.marche = false;
         s.cache = null;
@@ -481,49 +622,77 @@
       dessin() {
         const s = L.s; if (s.erreur) return { items: [item(s.pc, s.pc.R0, s.pc.t0)], deco: {} };
         if (!s.cache) s.cache = this.deforme();
-        const fant = [], ax = s.axe, b = s.b, pt = (u, z) => { const p = [0, 0, z]; p[ax] = u; p[1 - ax] = (b.lo[1 - ax] + b.hi[1 - ax]) / 2; return p; }, zb = b.lo[2] + s.zh, w = 0.3 * zb;
-        for (const u of [s.s1, s.s2]) { const a = pt(u, zb), l = pt(u - w, 0), r = pt(u + w, 0), g = pt(u - 4, zb - 6), d = pt(u + 4, zb - 6); fant.push({ seg: [...a, ...l, ...a, ...r, ...g, ...d, ...a, ...g, ...a, ...d], c: [0.3, 0.33, 0.38, 1] }); }
-        const F = s.kg * P.g, top = pt(s.mil, b.hi[2] + s.zh - s.cache.fmil); if (F > 0) fleche(V.add(top, [0, 0, 10 + Math.min(30, 4 * Math.log10(1 + F * 10) * 3)]), V.add(top, [0, 0, 1]), ROUGE, fant);
+        const fant = [], ax = s.axe, b = s.b, pt = (u, z) => { const p = [0, 0, z]; p[ax] = u; p[1 - ax] = (b.lo[1 - ax] + b.hi[1 - ax]) / 2; return p; };
+        const zb = b.lo[2] + s.zh, zt = b.hi[2] + s.zh, gris = [0.3, 0.33, 0.38, 1], ep = Math.max(6, 0.06 * s.L);
+        const treteau = u => { const w = 0.3 * zb, a = pt(u, zb), g = pt(u - w, 0), d = pt(u + w, 0), g2 = pt(u - 4, zb - 6), d2 = pt(u + 4, zb - 6); fant.push({ seg: [...a, ...g, ...a, ...d, ...g2, ...d2, ...a, ...g2, ...a, ...d2], c: gris }); };
+        const mur = (u, sens) => {      /* un encastrement : un bloc hachuré qui tient le bout de la poutre */
+          const l = [], x0 = u, x1 = u + sens * ep;
+          for (const z of [0, zb - 2, zt + 2]) l.push(...pt(x0, z), ...pt(x1, z));
+          l.push(...pt(x0, 0), ...pt(x0, zt + 2), ...pt(x1, 0), ...pt(x1, zt + 2));
+          for (let k = 0; k <= 6; k++) { const z = (zt + 2) * k / 6; l.push(...pt(x0, z), ...pt(x1, Math.min(zt + 2, z + (zt + 2) / 6))); }
+          fant.push({ seg: l, c: gris });
+        };
+        if (s.appui === 'simple') { treteau(s.s1); treteau(s.s2); }
+        else if (s.appui === 'console') mur(s.s1, -1);
+        else { mur(s.s1, -1); mur(s.s2, 1); }
+        const F = s.kg * P.g, xf = s.appui === 'console' ? s.s2 : (s.s1 + s.s2) / 2;
+        const top = pt(xf, b.hi[2] + s.zh - s.cache.fcharge);
+        if (F > 0) fleche(V.add(top, [0, 0, 10 + Math.min(30, 12 * Math.log10(1 + F * 10))]), V.add(top, [0, 0, 1]), ROUGE, fant);
+        if (this.q() > 0) for (let k = 0; k <= 8; k++) { const u = s.s1 + (s.s2 - s.s1) * k / 8, z = b.hi[2] + s.zh - s.cache.forme(u - s.s1); fleche(pt(u, z + 13), pt(u, z + 2), [0.9, 0.6, 0.1, 0.9], fant); }
         return { items: s.cache.items, deco: { fant } };
       },
       deforme() {
-        const s = L.s, m = mat(), ax = s.axe, F = s.kg * P.g, EI = m.E * 1e3 * s.sec.I, r = s.r, wm = s.wm;
-        let amp = 1; if (r.fleche > 1e-9) amp = Math.max(1, Math.min(2000, 0.06 * s.L / r.fleche));
+        const s = L.s, m = mat(), ax = s.axe, F = s.kg * P.g, q = this.q(), r = s.r, wm = s.wm, L0 = s.L;
+        let amp = 1; if (r.fleche > 1e-9) amp = Math.max(1, Math.min(2000, 0.06 * L0 / r.fleche));
         if (r.plastique || (r.casse && P.ductile(m))) amp *= 1 + 6 * Math.min(1, (r.sigma - m.se) / Math.max(1e-9, m.sr - m.se));
+        const forme = x => r.forme(x) * amp;
         const casse = s.phase === 'casse', tc = s.tc || 0, v = wm.v.slice();
         for (let i = 0; i < v.length; i += 3) {
-          const x = v[i + ax] - s.s1; let dz = -P.deformee(x, F, s.L, EI) * amp;
-          if (casse) {   /* chaque moitié pivote sur son appui et tombe : le bout cassé descend */
-            const a = tc * 0.5, u = v[i + ax], g = wm.cote[i / 3] === 'g', bras = g ? u - s.s1 : s.s2 - u;
-            dz -= Math.max(0, bras) * Math.sin(a); v[i + ax] += (g ? -1 : 1) * tc * 1.5;
+          const u = v[i + ax]; let dz = -forme(u - s.s1);
+          if (casse) {   /* la poutre s'ouvre à l'endroit où elle a cédé : chaque morceau pivote sur ce qui le tient encore */
+            const a = tc * 0.5, g = wm.cote[i / 3] === 'g';
+            const bras = s.appui === 'console' ? Math.max(0, u - s.xr) : Math.max(0, g ? u - s.s1 : s.s2 - u);
+            dz -= bras * Math.sin(a); if (s.appui !== 'console' || !g) v[i + ax] += (g ? -1 : 1) * tc * 1.5;
           }
           v[i + 2] += dz + s.zh;
         }
-        /* couleurs : contrainte normale de flexion σ = −M (z − zc) / I, rapportée à la résistance */
-        const M_ = x => (x <= 0 || x >= s.L) ? 0 : F / 2 * Math.min(x, s.L - x), sr = m.sr, f_ = wm.f, base = s.pc.col;
+        /* couleurs : contrainte normale de flexion σ = −M (z − zc) / I, rapportée à la résistance (rouge : tendue, bleu : comprimée) */
+        const moment = x => {
+          const u = Math.max(0, Math.min(L0, x));
+          if (s.appui === 'console') { const a = L0 - u; return -(F * a + q * a * a / 2); }
+          if (s.appui === 'encastree') return (u <= L0 / 2 ? F * u / 2 : F * (L0 - u) / 2) - F * L0 / 8 + q * (L0 * u - u * u) / 2 - q * L0 * L0 / 12;
+          return F / 2 * Math.min(u, L0 - u) + q * u * (L0 - u) / 2;
+        };
+        const sr = m.sr, f_ = wm.f, base = s.pc.col, plat = F <= 0 && q <= 0;
         const col = t => {
-          const i = f_[t * 3] * 3, j = f_[t * 3 + 1] * 3, k = f_[t * 3 + 2] * 3, x = (wm.v[i + ax] + wm.v[j + ax] + wm.v[k + ax]) / 3 - s.s1, z = (wm.v[i + 2] + wm.v[j + 2] + wm.v[k + 2]) / 3;
-          const sg = -M_(x) * (z - s.sec.wc) / s.sec.I / sr, a = Math.min(1, Math.abs(sg));
-          if (F <= 0) return base;
+          if (plat) return base;
+          const i = f_[t * 3] * 3, j = f_[t * 3 + 1] * 3, k = f_[t * 3 + 2] * 3;
+          const x = (wm.v[i + ax] + wm.v[j + ax] + wm.v[k + ax]) / 3 - s.s1, z = (wm.v[i + 2] + wm.v[j + 2] + wm.v[k + 2]) / 3;
+          const sg = -moment(x) * (z - s.sec.wc) / s.sec.I / sr, a = Math.min(1, Math.abs(sg));
           return sg > 0 ? [base[0] + (0.95 - base[0]) * a, base[1] * (1 - a) + 0.12 * a, base[2] * (1 - a) + 0.1 * a] : [base[0] * (1 - a) + 0.12 * a, base[1] * (1 - a) + 0.3 * a, base[2] + (0.95 - base[2]) * a];
         };
         const tp = M.tampons({ v, f: wm.f, lissage: s.pc.m.lissage || 0 }, s.pc.m.lissage || 0, col);
-        return { items: [{ P: tp.P, N: tp.N, C: tp.C }], fmil: P.deformee(s.L / 2, F, s.L, EI) * amp, amp };
+        return { items: [{ P: tp.P, N: tp.N, C: tp.C }], forme, fcharge: forme(s.appui === 'console' ? L0 : L0 / 2), amp };
       },
       resultats() {
         const s = L.s; if (s.erreur) return '<span style="color:var(--erreur)">' + s.erreur + '</span>';
-        const r = s.r, m = mat(), F = s.kg * P.g, elance = s.L / Math.max(1e-9, s.hauteur);
-        let h = 'Portée L = ' + f(s.L, 1) + ' mm entre appuis · section au milieu : A = ' + f(s.sec.A, 1) + ' mm², I = ' + f(s.sec.I, 1) + ' mm⁴' +
-          '<br>Charge : <b>' + f(s.kg, 3) + ' kg</b> → F = ' + fN(F) + ' · moment maxi M = F L / 4 = ' + f(r.Mmax / 1000, 3) + ' N·m' +
-          '<br>Flèche f = F L³ / (48 E I) = <b>' + f(r.fleche, 3) + ' mm</b>' + (s.cache && s.cache.amp > 1.01 ? ' (exagérée × ' + f(s.cache.amp, 0) + ' à l’écran)' : '') +
+        const r = s.r, m = mat(), F = s.kg * P.g, q = this.q(), elance = s.L / Math.max(1e-9, s.hauteur), A = P.APPUIS[s.appui];
+        const formule = { simple: ['F L / 4', 'F L³ / (48 E I)'], console: ['F L', 'F L³ / (3 E I)'], encastree: ['F L / 8', 'F L³ / (192 E I)'] }[s.appui];
+        let h = '<b>' + A.nom + '</b> · portée L = ' + f(s.L, 1) + ' mm · section : A = ' + f(s.sec.A, 1) + ' mm², I = ' + f(s.sec.I, 1) + ' mm⁴' +
+          '<br>Charge ' + (s.appui === 'console' ? 'au bout' : 'au milieu') + ' : <b>' + f(s.kg, 3) + ' kg</b> → F = ' + fN(F) +
+          (q > 0 ? '<br>Poids propre : ' + fM(s.mp.m) + ' réparti → q = ' + f(q, 4) + ' N/mm (moment ' + f(r.Mq / 1000, 3) + ' N·m à lui seul)' : '<br><i>Poids propre non compté.</i>') +
+          '<br>Moment maxi M = ' + formule[0] + (q > 0 ? ' + moment du poids propre' : '') + ' = <b>' + f(r.Mmax / 1000, 3) + ' N·m</b>' +
+          '<br>Flèche f = ' + formule[1] + (q > 0 ? ' + flèche du poids propre' : '') + ' = <b>' + f(r.fleche, 3) + ' mm</b>' + (s.cache && s.cache.amp > 1.01 ? ' (exagérée × ' + f(s.cache.amp, 0) + ' à l’écran)' : '') +
+          (s.L > 0 ? ' · soit L/' + f(s.L / Math.max(1e-9, r.fleche), 0) + ' (on vise souvent mieux que L/300)' : '') +
           '<br>Contrainte maxi σ = M c / I = <b>' + f(r.sigma, 1) + ' MPa</b> · ' + m.nom + ' : limite élastique ' + m.se + ' MPa, rupture ' + m.sr + ' MPa' +
-          '<br>Charge de rupture : environ <b>' + f(r.Frupture / P.g, 3) + ' kg</b> (' + fN(r.Frupture) + ')';
-        if (s.phase === 'casse') h += '<br><b style="color:var(--erreur)">Rupture</b>' + (P.ductile(m) ? ' après une grande déformation : le matériau est ductile.' : ' nette et sans prévenir : le matériau est fragile.');
+          '<br>Charge de rupture : environ <b>' + f(s.kgRup, 3) + ' kg</b> (' + fN(s.kgRup * P.g) + ')';
+        if (s.kgRup <= 0) h += '<br><b style="color:var(--erreur)">Son seul poids la casse déjà.</b>';
+        if (s.phase === 'casse') h += '<br><b style="color:var(--erreur)">Rupture</b> ' + (s.appui === 'console' ? 'au droit de l’encastrement' : s.appui === 'encastree' ? 'au milieu (et les encastrements travaillent autant)' : 'au milieu') + (P.ductile(m) ? ', après une grande déformation : le matériau est ductile.' : ', nette et sans prévenir : le matériau est fragile.');
         else if (r.plastique) h += '<br><b style="color:var(--alerte)">Déformation permanente</b> : au-delà de la limite élastique, la pièce ne reviendra pas droite.';
         if (elance < 5) h += '<br><i>Pièce trapue (portée moins de 5 fois la hauteur) : le calcul de poutre ne donne qu’un ordre de grandeur.</i>';
         return h;
       },
-      physique: '<p>Une poutre chargée <b>fléchit</b> : le dessous est <b>étiré</b> (traction, en rouge), le dessus est <b>comprimé</b> (en bleu). Au milieu, à mi-hauteur, la fibre neutre ne s’allonge pas.</p><p>La <b>flèche</b> f = F L³ / (48 E I) dépend du matériau (E, module d’Young) et surtout de la forme de la section (I, moment quadratique) : une planche posée <b>sur chant</b> est bien plus raide qu’à plat, car I = b h³ / 12 (la hauteur compte au cube).</p><p>La <b>contrainte</b> σ = M c / I est maximale au milieu, en haut et en bas. Au-delà de la <b>limite élastique</b>, la déformation devient permanente ; à la <b>résistance à la rupture</b>, la pièce casse. Un béton non armé casse très tôt en traction : c’est pour cela qu’on y met des <b>armatures</b> en acier, en bas des poutres.</p>'
+      physique: '<p>Une poutre chargée <b>fléchit</b> : d’un côté la matière est <b>étirée</b> (traction, en rouge), de l’autre <b>comprimée</b> (en bleu) ; entre les deux, la fibre neutre ne change pas de longueur. Sur deux appuis, c’est le dessous qui est tendu ; sur une <b>console</b> (un balcon), c’est le dessus — d’où les armatures en haut des porte-à-faux en béton armé.</p><p>La <b>flèche</b> dépend du matériau (E, module d’Young), de la forme de la section (I, moment quadratique) et <b>beaucoup de la façon dont la poutre est tenue</b> : encastrée aux deux bouts elle est 4 fois plus raide que sur deux appuis, et en console 16 fois plus souple. Une planche sur chant est bien plus raide qu’à plat : I = b h³ / 12, la hauteur compte au cube.</p><p>Le <b>poids propre</b> fait déjà fléchir la pièce avant toute charge : c’est la charge permanente. La <b>contrainte</b> σ = M c / I décide de la rupture : au-delà de la limite élastique la déformation reste, à la résistance à la rupture la pièce casse. Un béton non armé casse très tôt en traction : c’est pour cela qu’on y met des <b>armatures</b> en acier, du côté tendu.</p>'
     };
 
     /* recoupe chaque triangle par des plans perpendiculaires à l'axe (tranches de même épaisseur) ; les sommets communs sont
@@ -558,9 +727,9 @@
       return { v: out, f: F, cote: cotes };
     }
 
-    /* ---------- 8. Inertie ---------- */
+    /* ---------- 9. Inertie ---------- */
     EXP.inertie = {
-      titre: 'Inertie en rotation', groupe: 'Dynamique', icone: 'phInertie',
+      titre: 'Inertie en rotation', court: 'Inertie', groupe: 'Dynamique', icone: 'phInertie',
       intro: 'Toutes les pièces reçoivent le <b>même couple moteur</b> pour tourner autour de leur axe vertical. Celles dont la matière est loin de l’axe (grand <b>moment d’inertie</b> J) démarrent lentement ; les compactes démarrent vite. L’exemple pose un disque et un anneau de <b>même masse</b>.',
       besoin: () => pleins().length ? null : 'Pose au moins une pièce (deux, pour comparer : par exemple un disque et un anneau de même masse).',
       exemple: () => {
@@ -615,7 +784,9 @@
     function boucle(t) {
       if (!L.actif || !L.marche) { raf = 0; return; }
       let dt = Math.min(0.05, (t - avant) / 1000) * L.ralenti; avant = t;
-      const n = Math.max(1, Math.ceil(dt / 0.002)); for (let i = 0; i < n && L.marche; i++) EXP[L.cle].pas(dt / n);
+      const e = EXP[L.cle];
+      if (e.entier) e.pas(dt);                                                   // le moteur de corps rigides découpe lui-même le pas
+      else { const n = Math.max(1, Math.ceil(dt / 0.002)); for (let i = 0; i < n && L.marche; i++) e.pas(dt / n); }
       L.t += dt; dessiner();
       if (!L.marche) { raf = 0; api.panneau(); api.majEtat(); return; }   // l'expérience est finie : boutons et résultats à jour
       if (t - dernierRes > 120) { dernierRes = t; majResultats(); }
@@ -657,6 +828,7 @@
       if (e.key === ' ') { L.marche ? pause() : demarrer(); return true; }
       return false;
     };
+    L.EXP = EXP;                 // pour les essais
     L.message = () => 'Laboratoire — ' + EXP[L.cle].titre + ' · Espace : lancer / pause · clic sur une pièce : la choisir · Échap : quitter';
 
     /* ---------- réglages : petites briques ---------- */
@@ -667,6 +839,13 @@
       const montrer = () => { out.textContent = nb(obj[cle], pas < 0.01 ? 3 : pas < 1 ? 2 : 0) + (unite ? ' ' + unite : ''); }; montrer();
       inp.addEventListener('input', () => { obj[cle] = +inp.value; montrer(); apres(); dessiner(); majResultats(); });
       d.append(tete, inp); el.appendChild(d);
+    }
+    function coche(el, nom, obj, cle, apres) {
+      const l = document.createElement('label'); l.className = 'case';
+      const c = document.createElement('input'); c.type = 'checkbox'; c.checked = !!obj[cle];
+      c.addEventListener('change', () => { obj[cle] = c.checked; apres(); dessiner(); api.panneau(); });
+      const s = document.createElement('span'); s.textContent = nom;
+      l.append(c, s); el.appendChild(l);
     }
     function liste(el, nom, valeur, options, apres) {
       const g = document.createElement('div'); g.className = 'grille'; g.style.marginBottom = '6px';
@@ -702,7 +881,7 @@
       let groupe = null, z = null;
       for (const [cle, e] of Object.entries(EXP)) {
         if (e.groupe !== groupe) { groupe = e.groupe; z = G(groupe); }
-        B(z, e.icone, e.titre.split(' :')[0].replace('Flexion', 'Flexion').replace('Engrenages qui tournent', 'Engrenages').replace('Inertie en rotation', 'Inertie').replace('Gravité et équilibre', 'Gravité').replace('Chute et choc', 'Chocs').replace('Poulies et palans', 'Poulies').replace('Vissage et serrage', 'Vissage'), () => L.ouvrir(cle), { actif: L.actif && L.cle === cle, titre: e.titre });
+        B(z, e.icone, e.court, () => L.ouvrir(cle), { actif: L.actif && L.cle === cle, titre: e.titre });
       }
       if (L.actif) { z = G('Laboratoire'); B(z, 'terminer', 'Quitter', L.fermer, { touche: 'Échap', titre: 'Revenir au projet' }); }
     };
