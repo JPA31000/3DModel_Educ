@@ -128,6 +128,8 @@
   ajouter('equerre', 'Équerre', 'Paramétrique', 'Modélisation paramétrique', prereglage('parametrique', e => { e.modele = 'equerre'; }));
   ajouter('boite', 'Boîte', 'Paramétrique', 'Modélisation paramétrique', prereglage('parametrique', e => { e.modele = 'boite'; }));
   ajouter('engrenage', 'Roue dentée', 'Paramétrique', 'Modélisation paramétrique', prereglage('parametrique', e => { e.modele = 'engrenage'; }));
+  ajouter('vis', 'Vis', 'Visserie', 'Modélisation paramétrique (normes ISO)', ME.visserie.vis);
+  ajouter('ecrou', 'Écrou', 'Visserie', 'Modélisation paramétrique (normes ISO)', ME.visserie.ecrou);
   ajouter('importe', 'Pièce importée', null, 'Maillage importé (fichier STL)', importe);
   ajouter('fige', 'Forme fusionnée', null, 'Maillage figé (résultat d’une fusion)', fige);
 })(globalThis.ME = globalThis.ME || {});

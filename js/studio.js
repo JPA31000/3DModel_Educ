@@ -17,7 +17,7 @@
   const sauverReglages = () => ecrire('reglages', reglages);
 
   const COULEURS = [[0.60, 0.70, 0.79], [0.52, 0.76, 0.78], [0.58, 0.76, 0.60], [0.80, 0.63, 0.76], [0.86, 0.81, 0.55], [0.74, 0.74, 0.74]];
-  const VERSION = '1.4';
+  const VERSION = '1.5';
   const ROUGE = [0.87, 0.22, 0.16], ORANGE = [0.85, 0.3, 0.05, 1], LIMITE = 4500;
   const teinte = c => [c[0] * 0.5 + 0.49, c[1] * 0.5 + 0.34, c[2] * 0.5 + 0.2];
 
@@ -37,6 +37,8 @@
     voxels: '<path d="M16 4l10 5v14l-10 5-10-5V9z"/><path d="M6 9l10 5 10-5M16 14v14M11 6.5l10 5v14M21 6.5l-10 5v14M6 16l10 5 10-5"/>',
     equerre: '<path d="M7 5v22h20v-6H13V5z"/><circle cx="10" cy="11" r="1.4"/><circle cx="21" cy="24" r="1.4"/>',
     boite: '<path d="M6 13h20v14H6zM4 8h24v5H4zM13 18h6"/>',
+    vis: '<path d="M10 3h12l3 4.500-3 4.500H10l-3-4.500z"/><path d="M13 12v14l3 3.500 3-3.500V12"/><path d="M13 15l6 2.500M13 19.500l6 2.500M13 24l5 2"/>',
+    ecrou: '<path d="M16 4l10.400 6v12L16 28 5.600 22V10z"/><circle cx="16" cy="16" r="5.500"/><path d="M11.500 14l9 1.500M11.500 18l9 1.500" stroke-opacity=".6"/>',
     engrenage: '<circle cx="16" cy="16" r="3.5"/><path d="M16 4l2 3 3.5-1 .8 3.6 3.6.8-1 3.5 3 2.1-3 2 1 3.5-3.6.8-.8 3.6-3.5-1-2 3-2-3-3.5 1-.8-3.6-3.6-.8 1-3.5-3-2 3-2.1-1-3.5 3.6-.8.8-3.6 3.5 1z"/>',
     editer: '<path d="M16 4l10 5.500v13L16 28 6 22.500v-13z"/><circle cx="6" cy="9.500" r="1.800" fill="currentColor"/><circle cx="16" cy="15" r="1.800" fill="currentColor"/><circle cx="26" cy="9.500" r="1.800" fill="currentColor"/><path d="M6 9.500l10 5.500 10-5.500M16 15v13"/>',
     terminer: '<path d="M16 4l10 5.500v13L16 28 6 22.500v-13z"/><path d="M11 16l3.500 3.500L21 12"/>',
@@ -346,7 +348,17 @@
         for (let i = 0; i < pleins.length; i++) for (let j = i + 1; j < pleins.length; j++) {
           const x = cache(pleins[i]).bb, y = cache(pleins[j]).bb;
           if (touche(x, y)) par[rac(i)] = rac(j);
-          if (chevauche(x, y)) a.recouvre++;
+          if (chevauche(x, y)) {
+            /* une vis et un écrou du même filetage s'emboîtent sans se toucher (le jeu les sépare) : ce n'est pas un recouvrement */
+            const p1 = pleins[i], p2 = pleins[j], paire = [p1.type, p2.type].sort().join();
+            if (paire === 'ecrou,vis') {
+              const A = p1.etat, B = p2.etat, filet = x => 'M' + String(+x.d).replace('.', ',') + ' × ' + String(+x.pas).replace('.', ',') + (x.gauche ? ' LH' : '');
+              if (+A.d === +B.d && +A.pas === +B.pas && !!A.gauche === !!B.gauche) continue;
+              const ec = p1.type === 'ecrou' ? p1 : p2, vi = ec === p1 ? p2 : p1;
+              notes.push('« ' + ec.nom + ' » (' + filet(ec.etat) + ') ne se visse pas sur « ' + vi.nom + ' » (' + filet(vi.etat) + ') : il faut le même diamètre, le même pas et le même sens de filet.');
+            }
+            a.recouvre++;
+          }
         }
         a.assembles = pleins.length - new Set(pleins.map((_, i) => rac(i))).size;
         a.pieces = Math.max(1, a.pieces - a.assembles);
@@ -1019,6 +1031,7 @@
 <p><b>2. Régler.</b> L’élément sélectionné montre ses réglages dans la fenêtre <b>Propriétés</b>, à gauche : nom, rôle, position, puis sa forme. Les points de contrôle, les faces ou les cubes se manipulent directement dans la vue.</p>
 <p><b>3. Placer.</b> Dans la vue, la poignée <b>bleue</b> déplace l’élément sur le plateau, la <b>verte</b> le monte, la <b>violette</b> le fait tourner.</p>
 <p><b>Insérer un fichier STL.</b> Onglet <b>Créer</b>, bouton <b>Fichier STL</b> (ou menu Fichier) : une pièce dessinée dans un autre logiciel arrive sur le plateau, centrée et posée. Elle se déplace, se tourne, se perce et se contrôle comme les autres ; seule son <b>échelle</b> se règle.</p>
+<p><b>Vis et écrous normalisés.</b> Onglet <b>Créer</b>, groupe <b>Visserie</b> : une vis (tête hexagonale, tête CHC ou tige filetée) ou un écrou, au filetage métrique ISO. Dans <b>Propriétés</b>, choisis le diamètre (M2 à M24), le <b>pas</b> parmi ceux de la norme ISO 261 (pas gros ou pas fin), la longueur et le sens du filet ; la désignation normalisée s’affiche. Le <b>jeu pour l’impression</b> laisse la vis entrer dans un écrou imprimé.</p>
 <p><b>Éditer un maillage (comme dans Blender).</b> Choisis un élément et appuie sur <kbd>Tab</kbd> (ou onglet <b>Maillage</b>) : un pavé, un cylindre, une pièce importée… devient un <b>maillage éditable</b>. En <b>mode Édition</b>, choisis des sommets (<kbd>1</kbd>), des arêtes (<kbd>2</kbd>) ou des faces (<kbd>3</kbd>) — <kbd>Maj</kbd> + clic pour en ajouter, <kbd>A</kbd> pour tout — puis un outil : Extruder <kbd>E</kbd>, Insérer <kbd>I</kbd>, Couper en boucle <kbd>Ctrl</kbd> <kbd>R</kbd>, Biseauter <kbd>Ctrl</kbd> <kbd>B</kbd>, Remplir <kbd>F</kbd>, Relier <kbd>J</kbd>, Couteau <kbd>K</kbd>, Dissoudre <kbd>Ctrl</kbd> <kbd>X</kbd>, Fusionner <kbd>M</kbd>, Glisser <kbd>G</kbd> <kbd>G</kbd>, Déplacer <kbd>G</kbd>, Échelle <kbd>S</kbd>, Tourner <kbd>R</kbd>, Supprimer <kbd>X</kbd>. Bouge la souris, clique pour valider, <kbd>Échap</kbd> pour annuler ; on peut taper une valeur, et <kbd>X</kbd> <kbd>Y</kbd> <kbd>Z</kbd> pour rester sur un axe. Le bloc <b>Ajuster</b> corrige ensuite la dernière opération. <kbd>Tab</kbd> pour terminer.</p>
 <p><b>Réparer un maillage.</b> Une pièce importée n’est pas toujours <b>étanche</b>. Onglet <b>Modifier</b>, groupe <b>Réparer le maillage</b> : le <b>Diagnostic</b> compte les défauts et les dessine dans la vue ; <b>Tout réparer</b> recoud les arêtes, ôte les objets en double, remet les faces à l’endroit et bouche les petits trous.</p>
 <p><b>4. Percer et assembler.</b> Onglet <b>Modifier</b> : un élément passé en <b>Perçage</b> enlève de la matière aux éléments pleins qu’il traverse. <b>Fusionner</b> remplace tous les éléments par un seul maillage.</p>
@@ -1081,7 +1094,7 @@
     ['Subdivision de surface', 'Subdivision', 'Une cage grossière adoucie par le calcul', 'Formes organiques, poignées', 'Cotes précises', 'Blender, Maya, 3ds Max'],
     ['Surfaces implicites', 'Boules, Gyroïde', 'Une formule qui dit « dedans » ou « dehors »', 'Formes qui fusionnent, treillis', 'Arêtes vives', 'nTop, métaballes de Blender'],
     ['Volumique (voxels)', 'Voxels', 'Des petits cubes pleins ou vides', 'Volumes scannés, sculpture par blocs', 'Courbes en escalier', 'MagicaVoxel, imagerie médicale'],
-    ['Paramétrique', 'Équerre, Boîte, Roue dentée', 'Des cotes, des relations, un arbre de construction', 'Pièces mécaniques, familles de pièces', 'Demande de prévoir la construction', 'SolidWorks, Onshape, FreeCAD, Revit']
+    ['Paramétrique', 'Équerre, Boîte, Roue dentée, Vis, Écrou', 'Des cotes, des relations, un arbre de construction', 'Pièces mécaniques, familles de pièces', 'Demande de prévoir la construction', 'SolidWorks, Onshape, FreeCAD, Revit']
   ];
   $('tableComparer').innerHTML = '<thead><tr><th>Méthode</th><th>Outils du ruban</th><th>On décrit la pièce par…</th><th>Idéale pour</th><th>Moins à l’aise pour</th><th>Vrais logiciels</th></tr></thead><tbody>' + COMPARER.map(l => '<tr>' + l.map(c => '<td>' + c + '</td>').join('') + '</tr>').join('') + '</tbody>';
 
