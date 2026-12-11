@@ -104,6 +104,7 @@
   const ajouter = (cle, nom, groupe, methode, proto, pos) => { TYPES[cle] = { cle, nom, groupe, methode, proto, pos }; };
   for (const k in SOLIDES) ajouter(k, SOLIDES[k].nom, 'Solides', 'Solides et opérations booléennes', solide(k));
   ajouter('revolution', 'Révolution', 'Courbes', 'Courbes NURBS', atelier('nurbs'));
+  ajouter('tournage', 'Profil tourné', 'Tournage', 'Révolution d’un profil coté (tournage)', atelier('tournage'));
   /* Polygones et Subdivision : la forme se modifie en mode Édition (Tab), comme dans Blender.
      Hors du mode Édition, l'élément se déplace comme les autres ; la subdivision montre sa cage en bleu. */
   const editable = (id, sub) => {

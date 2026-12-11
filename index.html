@@ -255,7 +255,7 @@ kbd{font:inherit;font-size:12.5px;background:var(--fond);border:1px solid var(--
   <div id="attente-bas">
     <p id="attente-titre">Model Educ Studio</p>
     <p id="attente-sous">Modéliser en 3D, vérifier, imprimer</p>
-    <p id="attente-txt">chargement <b id="attente-pct">0 %</b><span id="attente-ver">version 1.7</span></p>
+    <p id="attente-txt">chargement <b id="attente-pct">0 %</b><span id="attente-ver">version 1.8</span></p>
     <div id="attente-licence" role="note">
       <p class="al-titre">Licence Creative Commons <b>CC BY-NC-SA 4.0</b></p>
       <p class="al-texte">Libre pour enseigner et apprendre, à trois conditions : citer l’auteur · pas d’usage commercial · partager les adaptations dans les mêmes conditions.</p>
@@ -492,6 +492,26 @@ kbd{font:inherit;font-size:12.5px;background:var(--fond);border:1px solid var(--
   </div>
 </div></div></div>
 
+<div class="voile" id="fenRepeter"><div class="fenetre" style="max-width:560px"><header><h2>Répéter l’élément</h2><button data-fermer>Fermer</button></header><div class="corps">
+  <p id="repSujet">Aucun élément choisi.</p>
+  <div class="formulaire">
+    <label for="repMotif">Motif</label>
+    <select id="repMotif"><option value="cercle">En cercle, autour d’un axe vertical</option><option value="ligne">En ligne, dans une direction</option></select>
+    <label for="repN">Nombre total</label>
+    <input type="number" id="repN" min="2" max="60" value="4">
+    <span class="repC">Centre du cercle</span>
+    <div class="xyz repC">X <input type="number" id="repCX" step="1" value="0"> Y <input type="number" id="repCY" step="1" value="0"> <button type="button" id="repAxe">Axe de la pièce</button></div>
+    <label for="repAngle" class="repC">Angle total</label>
+    <select id="repAngle" class="repC"><option value="360">360° — tour complet</option><option value="180">180° — un demi-tour</option><option value="90">90° — un quart</option></select>
+    <span class="repC">Rotation</span>
+    <label class="case repC"><input type="checkbox" id="repTourner" checked> <span>Tourner aussi les copies</span></label>
+    <span class="repL">Pas (mm)</span>
+    <div class="xyz repL">X <input type="number" id="repPX" step="1" value="20"> Y <input type="number" id="repPY" step="1" value="0"> Z <input type="number" id="repPZ" step="1" value="0"></div>
+  </div>
+  <p class="aide" id="repAide"></p>
+  <div class="rangee"><button type="button" id="repCreer" class="fort">Créer les copies</button></div>
+</div></div></div>
+
 <div class="voile" id="fenAccueil"><div class="fenetre">
   <div class="presentation">
     <svg viewBox="0 0 120 120" fill="none" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M60 14l38 21v44L60 100 22 79V35z" fill="#e7eef8" stroke="#233a5e" stroke-width="3"/><path d="M22 35l38 21 38-21M60 56v44" stroke="#233a5e" stroke-width="3"/><path d="M41 45.5l38 21M79 24.5L41 45.5M41 67v22M79 67v22" stroke="#31507f" stroke-width="1.6" opacity=".6"/><circle cx="60" cy="56" r="6" fill="#fb923c" stroke="#9a3412" stroke-width="2"/><path d="M12 106h96" stroke="#c2410c" stroke-width="3"/><path d="M20 112h80" stroke="#c2410c" stroke-width="2" opacity=".5"/></svg>
@@ -527,6 +547,7 @@ kbd{font:inherit;font-size:12.5px;background:var(--fond);border:1px solid var(--
 <script src="js/a4-voxels.js"></script>
 <script src="js/a5-solides.js"></script>
 <script src="js/a7-parametrique.js"></script>
+<script src="js/a8-tournage.js"></script>
 <script src="js/visserie.js"></script>
 <script src="js/types.js"></script>
 <script src="js/edition-ui.js"></script>

@@ -17,7 +17,7 @@
   const sauverReglages = () => ecrire('reglages', reglages);
 
   const COULEURS = [[0.60, 0.70, 0.79], [0.52, 0.76, 0.78], [0.58, 0.76, 0.60], [0.80, 0.63, 0.76], [0.86, 0.81, 0.55], [0.74, 0.74, 0.74]];
-  const VERSION = '1.7';
+  const VERSION = '1.8';
   const ROUGE = [0.87, 0.22, 0.16], ORANGE = [0.85, 0.3, 0.05, 1], LIMITE = 4500;
   const teinte = c => [c[0] * 0.5 + 0.49, c[1] * 0.5 + 0.34, c[2] * 0.5 + 0.2];
 
@@ -112,6 +112,9 @@
     aide: '<circle cx="16" cy="16" r="11"/><path d="M12.500 13a3.600 3.600 0 1 1 5.200 3.200c-1.100.600-1.700 1.300-1.700 2.600"/><circle cx="16" cy="22.500" r=".600"/>',
     licence: '<circle cx="16" cy="16" r="11"/><path d="M14 13.500a3 3 0 1 0 0 5M22 13.500a3 3 0 1 0 0 5"/>',
     /* laboratoire de physique */
+    cercle: '<circle cx="16" cy="16" r="10"/><circle cx="16" cy="6" r="2.600"/><circle cx="26" cy="16" r="2.600"/><circle cx="16" cy="26" r="2.600"/><circle cx="6" cy="16" r="2.600"/>',
+    ligne: '<rect x="3" y="11" width="8" height="10"/><rect x="13" y="11" width="8" height="10"/><rect x="23" y="11" width="6" height="10"/>',
+    tournage: '<path d="M6 28V4"/><path d="M11 28h5l1-4 4-3 1-6-4-4 1-5h-9z"/><path d="M6 16h5"/><circle cx="6" cy="16" r="1.400"/>',
     phTout: '<path d="M4 27h24"/><rect x="6" y="17" width="10" height="10"/><circle cx="23" cy="22" r="5"/><path d="M11 15V9M8.500 11.500L11 9l2.500 2.500M19 7h8M19 11h5"/>',
     phGravite: '<path d="M4 27h24"/><path d="M10 26V12h8v14z"/><circle cx="14" cy="18" r="1.500"/><path d="M14 18v8M24 5v12M21 14l3 3 3-3"/>',
     phChoc: '<rect x="12" y="4" width="8" height="8" rx="1"/><path d="M16 14v5M13.500 17l2.500 2.500 2.500-2.500M4 27h24M9 23l-3-2M23 23l3-2M16 23v-2"/>',
@@ -733,6 +736,9 @@
       B(z, 'retourner', 'Retourner les faces', () => app.reparer('retourner'), { inactif: sansR, titre: tr + 'Remettre à l’endroit les triangles tournés vers l’intérieur.' });
       B(z, 'boucher', 'Boucher les trous', () => app.reparer('boucher'), { inactif: sansR, titre: tr + 'Recoudre les arêtes qui ne se correspondent pas et fermer les petits trous.' });
       B(z, 'defauts', 'Montrer les défauts', () => { reglages.defauts = !reglages.defauts; sauverReglages(); app.majDecor(); ruban(); }, { actif: reglages.defauts, titre: 'Dessiner les arêtes fautives : ouvertes en rouge, en trop en violet, faces à l’envers en orange' });
+      z = G('Répéter');
+      B(z, 'cercle', 'En cercle', () => ouvrirRepeter('cercle'), { inactif: sans, titre: 'Recopier l’élément plusieurs fois autour d’un axe vertical : créneaux d’une tour, couronne, dents, trous sur un cercle' });
+      B(z, 'ligne', 'En ligne', () => ouvrirRepeter('ligne'), { inactif: sans, titre: 'Recopier l’élément à intervalles réguliers dans une direction' });
       B(G('Assembler'), 'fusionner', 'Fusionner', () => commande('fusionner'), { inactif: !P.objets.length, titre: 'Unir les éléments pleins visibles, enlever les perçages, et ne garder qu’un seul maillage' });
     } else if (onglet === 'vue') {
       let z = G('Fenêtres');
@@ -1051,6 +1057,53 @@
       (!diag ? '<p>Un retour en arrière est possible : <kbd>Ctrl</kbd> + <kbd>Z</kbd>.</p>' : ''));
   };
 
+  /* ---------- l'exemple « Jeu d'échecs » : tout est construit avec les outils de l'atelier ----------
+     Chaque pièce = un PROFIL TOURNÉ (le corps, de révolution), plus ce qui ne tourne pas : les créneaux
+     de la tour et la couronne de la dame sont un seul perçage RÉPÉTÉ EN CERCLE, la croix du roi deux pavés,
+     la tête du cavalier un pavé taillé en biais. Hauteurs : pion 32 → roi 56 mm, bases Ø 20 à 25. */
+  const ECHECS = (() => {
+    const arc = (cz, R, d0, d1, n) => {            // un arc de cercle décrit par n+1 points (une bille, une tête)
+      const l = [];
+      for (let k = 0; k <= n; k++) { const a = (d0 + (d1 - d0) * k / n) * Math.PI / 180; l.push({ r: Math.round(R * Math.cos(a) * 100) / 100, z: Math.round((cz + R * Math.sin(a)) * 100) / 100, c: 0 }); }
+      return l;
+    };
+    const socle = (R, h1, h2, r2) => [{ r: R, z: 0, c: 1 }, { r: R, z: h1, c: 2.5 }, { r: r2, z: h2, c: 2 }];
+    return { arc, socle };
+  })();
+  function jeuDEchecs() {
+    const { arc, socle } = ECHECS, X = { pion: -92, tour: -56, cavalier: -20, fou: 16, dame: 52, roi: 88 };
+    const tourne = (nom, x, pts, creux) => { const o = creer('tournage', [x, 0, 0]); o.nom = nom; o.etat = { pts, n: 32, creux: creux || 0, prof: 2.5, sel: 0 }; o.coul = 4; return o; };
+    const bloc = (nom, pos, lx, ly, lz, role, rot) => { const o = creer('pave', pos); o.nom = nom; o.etat = { lx, ly, lz }; o.role = role || 'plein'; if (rot) o.rot = rot; o.coul = 4; return o; };
+    /* la répétition en cercle, faite ici en code : c'est exactement ce que donne Modifier › Répéter › En cercle */
+    const enCercle = (nom, n, x, rayon, z, lx, ly, lz) => {
+      for (let k = 0; k < n; k++) { const a = 2 * Math.PI * k / n; bloc(nom + ' ' + (k + 1), [Math.round((x + rayon * Math.cos(a)) * 100) / 100, Math.round(rayon * Math.sin(a) * 100) / 100, z], lx, ly, lz, 'creux', [0, 0, Math.round(a * 180 / Math.PI * 100) / 100]); }
+    };
+
+    /* Le pion : socle, collerette, col, bille. 32 mm. */
+    tourne('Pion', X.pion, [...socle(10, 2.5, 6, 6.5), { r: 4.2, z: 13, c: 1.5 }, { r: 5.8, z: 16.5, c: 3 }, { r: 3.4, z: 20, c: 1.5 }, ...arc(25.8, 6, -55, 90, 8)], 12);
+    /* La tour : fût droit, dessus creusé, quatre créneaux répétés en cercle. 36 mm. */
+    tourne('Tour', X.tour, [...socle(11.5, 3, 7, 7.6), { r: 6.4, z: 22, c: 1.5 }, { r: 8.6, z: 26, c: 2 }, { r: 8.6, z: 36, c: 1 }], 14);
+    { const o = creer('cylindre', [X.tour, 0, 29]); o.nom = 'Creux de la tour'; o.etat = { d: 10, h: 9, n: 24 }; o.role = 'creux'; }
+    enCercle('Créneau', 4, X.tour, 9, 30, 9, 5.5, 8);
+    /* Le cavalier : socle tourné, tête en pavé taillée en biais, naseau et crinière. 40 mm. */
+    tourne('Cavalier', X.cavalier, [...socle(11.5, 3, 7, 7.6), { r: 5.6, z: 16, c: 2 }, { r: 6.4, z: 20, c: 2 }], 14);
+    bloc('Encolure', [X.cavalier, -1, 18], 9, 11, 19, 'plein', [-20, 0, 0]);
+    bloc('Tête du cavalier', [X.cavalier, 1.5, 30], 9, 15, 8);
+    bloc('Museau', [X.cavalier, 6.5, 33], 12, 10, 6, 'creux', [-150, 0, 0]);
+    bloc('Oreille', [X.cavalier, -4.5, 37.5], 4, 4, 4.5);
+    /* Le fou : mitre ovale fendue en biais, bouton au sommet. 44 mm. */
+    tourne('Fou', X.fou, [...socle(10.5, 2.5, 6.5, 7), { r: 4.4, z: 17, c: 2 }, { r: 6.6, z: 21, c: 3 }, { r: 3.8, z: 24.5, c: 1.5 }, ...arc(32, 6.6, -58, 90, 9)], 12);
+    bloc('Fente du fou', [X.fou, 1.5, 28], 16, 2.4, 9, 'creux', [0, 28, 0]);
+    { const o = creer('sphere', [X.fou, 0, 36]); o.nom = 'Bouton du fou'; o.etat = { d: 7, n: 20 }; o.coul = 4; }
+    /* La dame : couronne de huit crans répétés en cercle, bille au sommet. 50 mm. */
+    tourne('Dame', X.dame, [...socle(12, 3, 7, 8), { r: 5.8, z: 20, c: 2 }, { r: 7.4, z: 24, c: 3 }, { r: 5.4, z: 28, c: 1.5 }, { r: 9.4, z: 35, c: 2.5 }, { r: 9.4, z: 40, c: 1 }, { r: 4.6, z: 42.5, c: 1.5 }, ...arc(46, 3.6, -50, 90, 6)], 15);
+    enCercle('Cran de la couronne', 8, X.dame, 9.6, 35.5, 7, 3.4, 6);
+    /* Le roi : même corps, plus haut, surmonté d'une croix faite de deux pavés. 56 mm. */
+    tourne('Roi', X.roi, [...socle(12.5, 3, 7.5, 8.5), { r: 6.2, z: 22, c: 2 }, { r: 8, z: 26, c: 3 }, { r: 5.8, z: 30, c: 1.5 }, { r: 9.6, z: 37, c: 2.5 }, { r: 9.6, z: 42, c: 1 }, { r: 4.2, z: 45, c: 1.5 }], 16);
+    bloc('Croix (montant)', [X.roi, 0, 44], 4, 3.4, 12);
+    bloc('Croix (traverse)', [X.roi, 0, 48], 10, 3.4, 3.6);
+  }
+
   const EXEMPLES = [
     { nom: 'Support percé', texte: 'un pavé, une nervure et deux perçages : les opérations booléennes',
       faire() { let o = creer('pave'); o.nom = 'Semelle'; o.etat = { lx: 70, ly: 40, lz: 10 }; o = creer('pave', [0, 0, 10]); o.nom = 'Nervure'; o.etat = { lx: 8, ly: 40, lz: 24 };
@@ -1058,7 +1111,9 @@
     { nom: 'Vase sur son socle', texte: 'une courbe NURBS tournée autour d’un axe, posée sur un prisme',
       faire() { let o = creer('prisme'); o.nom = 'Socle'; o.etat = { d: 76, h: 6, n: 8 }; o = creer('revolution', [0, 0, 6]); o.nom = 'Vase'; } },
     { nom: 'Trois méthodes côte à côte', texte: 'une équerre paramétrique, une forme subdivisée, des boules qui fusionnent',
-      faire() { creer('equerre', [-70, 0, 0]); creer('subdivision', [0, 0, 0]); creer('boules', [70, 0, 0]); } }
+      faire() { creer('equerre', [-70, 0, 0]); creer('subdivision', [0, 0, 0]); creer('boules', [70, 0, 0]); } },
+    { nom: 'Jeu d’échecs', texte: 'six pièces tournées, des créneaux et une couronne répétés en cercle : de la conception à l’impression',
+      faire: jeuDEchecs }
   ];
   function nouveau(nom, faire) { const p = { nom, n: 0, objets: [] }; P = p; if (faire) faire(); installer(P, true); fermerFenetres(); }
   const confirmer = () => !P.objets.length || window.confirm('Le projet en cours sera remplacé. Continuer ?\n(Enregistre-le d’abord si tu veux le garder.)');
@@ -1073,6 +1128,8 @@
 <p><b>2. Régler.</b> L’élément sélectionné montre ses réglages dans la fenêtre <b>Propriétés</b>, à gauche : nom, rôle, position, puis sa forme. Les points de contrôle, les faces ou les cubes se manipulent directement dans la vue.</p>
 <p><b>3. Placer.</b> Dans la vue, la poignée <b>bleue</b> déplace l’élément sur le plateau, la <b>verte</b> le monte, la <b>violette</b> le fait tourner.</p>
 <p><b>Insérer un fichier STL.</b> Onglet <b>Créer</b>, bouton <b>Fichier STL</b> (ou menu Fichier) : une pièce dessinée dans un autre logiciel arrive sur le plateau, centrée et posée. Elle se déplace, se tourne, se perce et se contrôle comme les autres ; seule son <b>échelle</b> se règle.</p>
+<p><b>Tourner une pièce (profil tourné).</b> Onglet <b>Créer</b>, groupe <b>Tournage</b> : le profil <b>passe par les points</b> que tu poses, ce qui permet de lire les cotes directement. Tire les points dans la vue, ou tape le rayon et la hauteur dans <b>Propriétés</b> ; chaque sommet peut recevoir un <b>congé</b> (un arrondi). L’<b>évidement sous la base</b> creuse un logement, pour alléger la pièce ou y coller un feutre. C’est la méthode des pieds, des boutons, des barreaux — et des pièces de jeu : pion, tour, fou, dame, roi.</p>
+<p><b>Répéter un élément.</b> Onglet <b>Modifier</b>, groupe <b>Répéter</b> : <b>En cercle</b> recopie l’élément autour d’un axe vertical (les créneaux d’une tour, la couronne d’une dame, des trous sur un cercle) ; <b>En ligne</b> le recopie à intervalles réguliers. Donne le centre du cercle — le bouton « Axe de la pièce » reprend la position de l’élément choisi. Un élément en <b>perçage</b> répété creuse autant de fois la pièce qu’il traverse.</p>
 <p><b>Vis et écrous normalisés.</b> Onglet <b>Créer</b>, groupe <b>Visserie</b> : une vis (tête hexagonale, tête CHC ou tige filetée) ou un écrou, au filetage métrique ISO. Dans <b>Propriétés</b>, choisis le diamètre (M2 à M24), le <b>pas</b> parmi ceux de la norme ISO 261 (pas gros ou pas fin), la longueur et le sens du filet ; la désignation normalisée s’affiche. Le <b>jeu pour l’impression</b> laisse la vis entrer dans un écrou imprimé.</p>
 <p><b>Éditer un maillage (comme dans Blender).</b> Choisis un élément et appuie sur <kbd>Tab</kbd> (ou onglet <b>Maillage</b>) : un pavé, un cylindre, une pièce importée… devient un <b>maillage éditable</b>. En <b>mode Édition</b>, choisis des sommets (<kbd>1</kbd>), des arêtes (<kbd>2</kbd>) ou des faces (<kbd>3</kbd>) — <kbd>Maj</kbd> + clic pour en ajouter, <kbd>A</kbd> pour tout — puis un outil : Extruder <kbd>E</kbd>, Insérer <kbd>I</kbd>, Couper en boucle <kbd>Ctrl</kbd> <kbd>R</kbd>, Biseauter <kbd>Ctrl</kbd> <kbd>B</kbd>, Remplir <kbd>F</kbd>, Relier <kbd>J</kbd>, Couteau <kbd>K</kbd>, Dissoudre <kbd>Ctrl</kbd> <kbd>X</kbd>, Fusionner <kbd>M</kbd>, Glisser <kbd>G</kbd> <kbd>G</kbd>, Déplacer <kbd>G</kbd>, Échelle <kbd>S</kbd>, Tourner <kbd>R</kbd>, Supprimer <kbd>X</kbd>. Bouge la souris, clique pour valider, <kbd>Échap</kbd> pour annuler ; on peut taper une valeur, et <kbd>X</kbd> <kbd>Y</kbd> <kbd>Z</kbd> pour rester sur un axe. Le bloc <b>Ajuster</b> corrige ensuite la dernière opération. <kbd>Tab</kbd> pour terminer.</p>
 <p><b>Réparer un maillage.</b> Une pièce importée n’est pas toujours <b>étanche</b>. Onglet <b>Modifier</b>, groupe <b>Réparer le maillage</b> : le <b>Diagnostic</b> compte les défauts et les dessine dans la vue ; <b>Tout réparer</b> recoud les arêtes, ôte les objets en double, remet les faces à l’endroit et bouche les petits trous.</p>
@@ -1135,6 +1192,7 @@
   const COMPARER = [
     ['Solides et booléens', 'Pavé, Cylindre, Cône, Sphère, Tore, Prisme + Perçage, Fusionner', 'Des solides simples unis ou soustraits', 'Supports, boîtiers, pièces percées', 'Formes souples', 'Tinkercad, OpenSCAD'],
     ['Courbes NURBS', 'Révolution', 'Des courbes pilotées par des points de contrôle', 'Vase, carrosserie, objet design', 'Formes ramifiées', 'Rhino, Alias, Fusion 360'],
+    ['Révolution d’un profil coté', 'Profil tourné + Répéter en cercle', 'Un profil qui passe par des points cotés, tourné autour d’un axe', 'Pieds, boutons, barreaux, pièces de jeu', 'Tout ce qui n’est pas de révolution', 'La fonction Révolution de SolidWorks, Fusion 360, FreeCAD'],
     ['Maillage polygonal', 'Polygones', 'Des sommets, des arêtes et des faces déplacés à la main', 'Objets à facettes, retouche de STL', 'Cotes non pilotées', 'Blender, SketchUp'],
     ['Subdivision de surface', 'Subdivision', 'Une cage grossière adoucie par le calcul', 'Formes organiques, poignées', 'Cotes précises', 'Blender, Maya, 3ds Max'],
     ['Surfaces implicites', 'Boules, Gyroïde', 'Une formule qui dit « dedans » ou « dehors »', 'Formes qui fusionnent, treillis', 'Arêtes vives', 'nTop, métaballes de Blender'],
@@ -1142,6 +1200,53 @@
     ['Paramétrique', 'Équerre, Boîte, Roue dentée, Vis, Écrou', 'Des cotes, des relations, un arbre de construction', 'Pièces mécaniques, familles de pièces', 'Demande de prévoir la construction', 'SolidWorks, Onshape, FreeCAD, Revit']
   ];
   $('tableComparer').innerHTML = '<thead><tr><th>Méthode</th><th>Outils du ruban</th><th>On décrit la pièce par…</th><th>Idéale pour</th><th>Moins à l’aise pour</th><th>Vrais logiciels</th></tr></thead><tbody>' + COMPARER.map(l => '<tr>' + l.map(c => '<td>' + c + '</td>').join('') + '</tr>').join('') + '</tbody>';
+
+  /* ---------- répéter un élément : en cercle (créneaux, couronne) ou en ligne ---------- */
+  const LIMITE_OBJETS = 150;
+  function ouvrirRepeter(motif) {
+    const o = selO(); if (!o) return dire('Choisis d’abord l’élément à répéter.', true);
+    $('repMotif').value = motif;
+    $('repCX').value = 0; $('repCY').value = 0;
+    majRepeter(); ouvrirFenetre('fenRepeter');
+  }
+  function majRepeter() {
+    const o = selO(), cercle = $('repMotif').value === 'cercle';
+    document.querySelectorAll('#fenRepeter .repC').forEach(x => { x.style.display = cercle ? '' : 'none'; });
+    document.querySelectorAll('#fenRepeter .repL').forEach(x => { x.style.display = cercle ? 'none' : ''; });
+    $('repSujet').innerHTML = o ? 'L’élément <b>« ' + o.nom + ' »</b> sera recopié. Les copies gardent son rôle : un <b>perçage</b> répété creuse autant de fois la pièce qu’il traverse.' : 'Aucun élément choisi.';
+    $('repCreer').disabled = !o;
+    const n = Math.max(2, Math.min(60, Math.round(+$('repN').value) || 2));
+    $('repAide').textContent = cercle
+      ? 'Les copies tournent autour de l’axe vertical qui passe par le centre donné. Pour des créneaux ou une couronne, place le centre sur l’axe de la pièce à creuser (bouton « Axe de la pièce » si c’est elle qui est choisie).'
+      : 'Chaque copie est décalée du pas indiqué par rapport à la précédente.';
+    $('repAide').textContent += ' ' + (n - 1) + ' copie' + (n > 2 ? 's seront créées' : ' sera créée') + ' en plus de l’original.';
+  }
+  function repeter() {
+    const o = selO(); if (!o) return;
+    const n = Math.max(2, Math.min(60, Math.round(+$('repN').value) || 2));
+    if (P.objets.length + n - 1 > LIMITE_OBJETS) return dire('Trop d’éléments : le projet est limité à ' + LIMITE_OBJETS + '. Réduis le nombre de copies, ou fusionne d’abord.', true);
+    const faire = k => { const c = copie(o); c.id = ++P.n; c.nom = o.nom + ' ' + (k + 1); P.objets.push(c); return c; };
+    if ($('repMotif').value === 'cercle') {
+      const cx = +$('repCX').value || 0, cy = +$('repCY').value || 0, total = +$('repAngle').value || 360, tourner = $('repTourner').checked;
+      const complet = Math.abs(total - 360) < 1e-9, pas = total * Math.PI / 180 / (complet ? n : n - 1);
+      const dx = o.pos[0] - cx, dy = o.pos[1] - cy;
+      for (let k = 1; k < n; k++) {
+        const c = faire(k), a = pas * k;
+        c.pos[0] = Math.round((cx + dx * Math.cos(a) - dy * Math.sin(a)) * 100) / 100;
+        c.pos[1] = Math.round((cy + dx * Math.sin(a) + dy * Math.cos(a)) * 100) / 100;
+        if (tourner) c.rot[2] = Math.round((((o.rot[2] + a * 180 / Math.PI) % 360) + 360) % 360 * 100) / 100;
+      }
+    } else {
+      const px = +$('repPX').value || 0, py = +$('repPY').value || 0, pz = +$('repPZ').value || 0;
+      for (let k = 1; k < n; k++) { const c = faire(k); c.pos[0] = Math.round((o.pos[0] + px * k) * 100) / 100; c.pos[1] = Math.round((o.pos[1] + py * k) * 100) / 100; c.pos[2] = Math.round((o.pos[2] + pz * k) * 100) / 100; }
+    }
+    app.valider(); app.panneau(); fermerFenetres();
+    dire((n - 1) + ' copie' + (n > 2 ? 's créées' : ' créée') + ' de « ' + o.nom + ' » (Ctrl + Z pour revenir).');
+  }
+  $('repMotif').addEventListener('change', majRepeter);
+  $('repN').addEventListener('input', majRepeter);
+  $('repAxe').addEventListener('click', () => { const o = selO(); if (o) { $('repCX').value = Math.round(o.pos[0]); $('repCY').value = Math.round(o.pos[1]); } });
+  $('repCreer').addEventListener('click', repeter);
 
   /* imprimante */
   function majPlateau() {
