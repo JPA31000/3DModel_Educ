@@ -17,7 +17,7 @@
   const sauverReglages = () => ecrire('reglages', reglages);
 
   const COULEURS = [[0.60, 0.70, 0.79], [0.52, 0.76, 0.78], [0.58, 0.76, 0.60], [0.80, 0.63, 0.76], [0.86, 0.81, 0.55], [0.74, 0.74, 0.74]];
-  const VERSION = '1.12';
+  const VERSION = '1.13';
   const ROUGE = [0.87, 0.22, 0.16], ORANGE = [0.85, 0.3, 0.05, 1], LIMITE = 4500;
   const teinte = c => [c[0] * 0.5 + 0.49, c[1] * 0.5 + 0.34, c[2] * 0.5 + 0.2];
 
@@ -112,6 +112,12 @@
     aide: '<circle cx="16" cy="16" r="11"/><path d="M12.500 13a3.600 3.600 0 1 1 5.200 3.200c-1.100.600-1.700 1.300-1.700 2.600"/><circle cx="16" cy="22.500" r=".600"/>',
     licence: '<circle cx="16" cy="16" r="11"/><path d="M14 13.500a3 3 0 1 0 0 5M22 13.500a3 3 0 1 0 0 5"/>',
     /* laboratoire de physique */
+    copier: '<rect x="11" y="4" width="16" height="20" rx="2"/><path d="M21 28H7a2 2 0 0 1-2-2V9"/>',
+    couper: '<circle cx="8" cy="24" r="4"/><circle cx="24" cy="24" r="4"/><path d="M10.800 21.200L24 5M21.200 21.200L8 5"/>',
+    coller: '<rect x="7" y="6" width="18" height="22" rx="2"/><path d="M12 6V4h8v2"/><path d="M11 14h10M11 19h10M11 24h6"/>',
+    agrandir: '<path d="M5 27V17M5 27h10"/><rect x="13" y="5" width="14" height="14"/><path d="M5 27L13 19"/>',
+    reduire: '<path d="M15 27H5V17"/><rect x="13" y="5" width="14" height="14"/><path d="M13 19L5 27"/>',
+    taille: '<rect x="5" y="9" width="22" height="14"/><path d="M5 5v3M27 5v3M5 6.500h22"/><path d="M11 23v3M21 23v3"/>',
     segment: '<path d="M5 25L27 7"/><circle cx="5" cy="25" r="2.600"/><circle cx="27" cy="7" r="2.600"/>',
     arcbombe: '<path d="M5 25C9 9 23 6 27 7"/><path d="M5 25L27 7" stroke-dasharray="3 3" opacity=".5"/><circle cx="5" cy="25" r="2.600"/><circle cx="27" cy="7" r="2.600"/>',
     demicercle: '<path d="M6 22a10 10 0 0 1 20 0"/><path d="M6 22h20"/><circle cx="6" cy="22" r="2.400"/><circle cx="26" cy="22" r="2.400"/>',
@@ -266,6 +272,16 @@
   }
 
   const obj = id => P.objets.find(o => o.id === id);
+  /* la taille de l'élément dans SON repère : sa boîte d'origine, multipliée par l'échelle */
+  function tailleBrute(o) {
+    const c = cache(o); if (c.brut && c.brutSrc === c.local) return c.brut;
+    const m = local(o), d = [0, 0, 0];
+    if (m.v.length) { const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+      for (let i = 0; i < m.v.length; i++) { const k = i % 3; if (m.v[i] < lo[k]) lo[k] = m.v[i]; if (m.v[i] > hi[k]) hi[k] = m.v[i]; }
+      for (let k = 0; k < 3; k++) d[k] = hi[k] - lo[k]; }
+    c.brut = d; c.brutSrc = c.local; return d;
+  }
+  const taille = o => { const b = tailleBrute(o), e = ECH(o); return [b[0] * e[0], b[1] * e[1], b[2] * e[2]]; };
   const selO = () => (sel !== null && obj(sel)) || null;
   function inst(o) {
     let i = insts.get(o.id);
@@ -279,8 +295,11 @@
     const [rx, ry, rz] = rot.map(a => a * Math.PI / 180), cx = Math.cos(rx), sx = Math.sin(rx), cy = Math.cos(ry), sy = Math.sin(ry), cz = Math.cos(rz), sz = Math.sin(rz);
     return [cz * cy, cz * sy * sx - sz * cx, cz * sy * cx + sz * sx, sz * cy, sz * sy * sx + cz * cx, sz * sy * cx - cz * sx, -sy, cy * sx, cy * cx];
   }
-  const versMonde = (o, p) => { const R = mat(o.rot); return [R[0] * p[0] + R[1] * p[1] + R[2] * p[2] + o.pos[0], R[3] * p[0] + R[4] * p[1] + R[5] * p[2] + o.pos[1], R[6] * p[0] + R[7] * p[1] + R[8] * p[2] + o.pos[2]]; };
-  const dirLocale = (o, d) => { const R = mat(o.rot); return [R[0] * d[0] + R[3] * d[1] + R[6] * d[2], R[1] * d[0] + R[4] * d[1] + R[7] * d[2], R[2] * d[0] + R[5] * d[1] + R[8] * d[2]]; };
+  /* Chaque élément porte une échelle o.ech = [x, y, z] (1 = taille d'origine). Elle s'applique
+     AVANT la rotation : un point local p devient R · (ech ⊙ p) + pos. */
+  const ECH = o => { const e = o.ech; return e && e.length === 3 ? e : [1, 1, 1]; };
+  const versMonde = (o, q) => { const R = mat(o.rot), e = ECH(o), p = [q[0] * e[0], q[1] * e[1], q[2] * e[2]]; return [R[0] * p[0] + R[1] * p[1] + R[2] * p[2] + o.pos[0], R[3] * p[0] + R[4] * p[1] + R[5] * p[2] + o.pos[1], R[6] * p[0] + R[7] * p[1] + R[8] * p[2] + o.pos[2]]; };
+  const dirLocale = (o, d) => { const R = mat(o.rot), e = ECH(o); return [(R[0] * d[0] + R[3] * d[1] + R[6] * d[2]) / e[0], (R[1] * d[0] + R[4] * d[1] + R[7] * d[2]) / e[1], (R[2] * d[0] + R[5] * d[1] + R[8] * d[2]) / e[2]]; };
   const versLocal = (o, p) => dirLocale(o, V.sub(p, o.pos));
   const rayonLocal = (o, r) => ({ o: versLocal(o, r.o), d: dirLocale(o, r.d), avant: dirLocale(o, r.avant) });
   const segMonde = (o, seg) => { const s = new Array(seg.length); for (let i = 0; i < seg.length; i += 3) { const p = versMonde(o, [seg[i], seg[i + 1], seg[i + 2]]); s[i] = p[0]; s[i + 1] = p[1]; s[i + 2] = p[2]; } return s; };
@@ -294,11 +313,11 @@
     c.local = m; c.cleE = k; c.estRapide = !!rapide; return m;
   }
   function monde(o, rapide) {
-    const m = local(o, rapide), c = cache(o), k = o.pos.join() + '|' + o.rot.join();
+    const m = local(o, rapide), c = cache(o), e = ECH(o), k = o.pos.join() + '|' + o.rot.join() + '|' + e.join();
     if (c.cleM === k && c.srcM === m) return c.monde;
     const R = mat(o.rot), n = m.v.length, v = new Array(n), mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity];
     for (let i = 0; i < n; i += 3) {
-      const x = m.v[i], y = m.v[i + 1], z = m.v[i + 2];
+      const x = m.v[i] * e[0], y = m.v[i + 1] * e[1], z = m.v[i + 2] * e[2];
       const a = R[0] * x + R[1] * y + R[2] * z + o.pos[0], b = R[3] * x + R[4] * y + R[5] * z + o.pos[1], d = R[6] * x + R[7] * y + R[8] * z + o.pos[2];
       v[i] = a; v[i + 1] = b; v[i + 2] = d;
       if (a < mn[0]) mn[0] = a; if (a > mx[0]) mx[0] = a; if (b < mn[1]) mn[1] = b; if (b > mx[1]) mx[1] = b; if (d < mn[2]) mn[2] = d; if (d > mx[2]) mx[2] = d;
@@ -553,7 +572,7 @@
   /* ---------- éléments ---------- */
   function creer(type, pos) {
     const t = T[type], n = P.objets.filter(o => o.type === type).length + 1;
-    const o = { id: ++P.n, nom: t.nom + ' ' + n, type, etat: t.proto.defaut(), pos: pos || [0, 0, 0], rot: [0, 0, 0], role: 'plein', vis: true, coul: P.objets.length % COULEURS.length };
+    const o = { id: ++P.n, nom: t.nom + ' ' + n, type, etat: t.proto.defaut(), pos: pos || [0, 0, 0], rot: [0, 0, 0], ech: [1, 1, 1], role: 'plein', vis: true, coul: P.objets.length % COULEURS.length };
     P.objets.push(o); return o;
   }
   function selectionner(id) { if (ED && ED.actif && id !== ED.id) ED.sortir(true); sel = id; if (enLabo()) { majArbre(); if (!LAB.marche) LAB.recommencer(); return; } app.maj(false); app.panneau(); majArbre(); majEtat(); ruban(); }
@@ -601,6 +620,32 @@
     s.push(b[0], b[1], b[2], b[0] + e, b[1] + e, b[2]);
     return s;
   }
+  /* ---------- presse-papiers : couper, copier, coller, dupliquer ---------- */
+  let presse = null;
+  function copier(couper) {
+    const o = selO(); if (!o) return dire('Choisis d’abord un élément.', true);
+    presse = copie(o); delete presse.id;
+    if (couper) { commande('supprimer'); dire('« ' + o.nom + ' » coupé. Ctrl + V pour le coller.'); }
+    else dire('« ' + o.nom + ' » copié. Ctrl + V pour le coller.');
+    ruban();
+  }
+  function coller() {
+    if (!presse) return dire('Le presse-papiers est vide : copie d’abord un élément (Ctrl + C).', true);
+    if (P.objets.length >= LIMITE_OBJETS) return dire('Trop d’éléments dans le projet.', true);
+    const c = copie(presse); c.id = ++P.n;
+    c.nom = c.nom.replace(/ \(copie( \d+)?\)$/, '') + ' (copie)';
+    const n = P.objets.filter(x => x.nom.indexOf(c.nom) === 0).length; if (n) c.nom = c.nom.replace(/\)$/, ' ' + (n + 1) + ')');
+    c.pos = [c.pos[0] + 10, c.pos[1] + 10, c.pos[2]];
+    P.objets.push(c); sel = c.id; app.valider(); app.panneau(); dire('Collé : « ' + c.nom + ' ».');
+  }
+  /* ---------- l'échelle ---------- */
+  function mettreEchelle(o, k, axe) {
+    const e = ECH(o).slice();
+    if (axe === undefined) for (let i = 0; i < 3; i++) e[i] = Math.min(50, Math.max(0.02, e[i] * k));
+    else e[axe] = Math.min(50, Math.max(0.02, e[axe] * k));
+    o.ech = e.map(x => Math.round(x * 10000) / 10000);
+    monde(o); if (cache(o).bb[0][2] < 0) poserSurPlateau(o);
+  }
   function prendreOutil(type) { outil = type; fantome = null; $('vue').style.cursor = type ? 'crosshair' : 'default'; majEtat(); ruban(); app.majDecor(); }
   const COMMANDES = {
     dupliquer(o) { const c = copie(o); c.id = ++P.n; c.nom = o.nom + ' (copie)'; c.pos[0] += 10; c.pos[1] += 10; P.objets.push(c); sel = c.id; },
@@ -610,6 +655,9 @@
     poser(o) { poserSurPlateau(o); },
     centrer(o) { monde(o); const bb = cache(o).bb; o.pos[0] = Math.round(o.pos[0] - (bb[0][0] + bb[1][0]) / 2); o.pos[1] = Math.round(o.pos[1] - (bb[0][1] + bb[1][1]) / 2); },
     tourner(o) { o.rot[2] = (o.rot[2] + 90) % 360; },
+    agrandir(o) { mettreEchelle(o, 1.1); },
+    reduire(o) { mettreEchelle(o, 1 / 1.1); },
+    tailleOrigine(o) { o.ech = [1, 1, 1]; monde(o); if (cache(o).bb[0][2] < 0) poserSurPlateau(o); },
     coucher(o) { o.rot[0] = (o.rot[0] + 90) % 360; poserSurPlateau(o); },
     masquer(o) { o.vis = false; },
     afficherTout() { for (const o of P.objets) o.vis = true; },
@@ -734,7 +782,39 @@
       trio('Position (mm)', o.pos, 1);
       trio('Rotation (°)', o.rot, 5, () => { monde(o); if (cache(o).bb[0][2] < 0) poserSurPlateau(o); });
       ui.boutons(bp, [['Poser sur le plateau', () => commande('poser')], ['Centrer', () => commande('centrer')]]);
-      ui.aide(bp, 'Dans la vue : poignée bleue = déplacer, verte = monter, violette = tourner.');
+      ui.aide(bp, 'Dans la vue : poignée bleue = déplacer, verte = monter, violette = tourner. Au clavier : les <b>flèches</b> déplacent de 1 mm (10 mm avec Maj, 0,1 mm avec Ctrl), <b>Page haut</b> et <b>Page bas</b> montent et descendent.');
+
+      /* ---- Taille : l'échelle, lisible en millimètres ---- */
+      const bt = bloc(p, 'taille', 'Taille'), g3 = el('div', 'grille'); bt.appendChild(g3);
+      const brut = tailleBrute(o), ech = ECH(o);
+      const lien = el('label', 'case'), cl = el('input'); cl.type = 'checkbox'; cl.checked = o.lien !== false;
+      cl.addEventListener('change', () => { o.lien = cl.checked; app.valider(true); });
+      lien.append(cl, el('span', '', 'Garder les proportions'));
+      const dim = [];
+      const trio2 = () => {
+        const d = el('div', 'trois');
+        ['X', 'Y', 'Z'].forEach((axe, k) => {
+          const l = el('label'), i = nombre(Math.round(brut[k] * ech[k] * 100) / 100, 0.5, x => {
+            if (!(x > 0.05) || !(brut[k] > 1e-6)) return app.panneau();
+            const f = x / (brut[k] * ech[k]);
+            if (cl.checked) mettreEchelle(o, f); else mettreEchelle(o, f, k);
+            app.valider(); app.panneau();
+          });
+          i.setAttribute('aria-label', 'Taille ' + axe); l.append(axe, i); d.appendChild(l); dim.push(i);
+        });
+        const l = el('label'); l.textContent = 'Dimensions (mm)'; g3.append(l, d);
+        rafr.push(() => { const e2 = ECH(o); dim.forEach((i, k) => { if (document.activeElement !== i) i.value = Math.round(brut[k] * e2[k] * 100) / 100; }); });
+      };
+      trio2();
+      const pc = el('span', 'valeur'); pc.textContent = ech.every(x => Math.abs(x - ech[0]) < 1e-9) ? nb(ech[0] * 100, 1) + ' %' : ech.map(x => nb(x * 100, 0) + ' %').join(' · ');
+      ligne(g3, 'Échelle', pc);
+      bt.appendChild(lien);
+      ui.boutons(bt, [
+        ['Agrandir 10 %', () => commande('agrandir')],
+        ['Réduire 10 %', () => commande('reduire')],
+        ['Taille d’origine', () => commande('tailleOrigine'), { inactif: ech.every(x => Math.abs(x - 1) < 1e-9) }]
+      ]);
+      ui.aide(bt, 'L’échelle agit sur <b>n’importe quel volume</b>, quelle que soit la façon dont il a été construit. Les cotes de la forme, elles, restent celles du bloc ci-dessous : l’échelle les multiplie.');
 
       const bf = bloc(p, 'forme', 'Forme — ' + t.methode, 'forme');
       try { inst(o).panneau(bf, ui); } catch (e) { bf.appendChild(el('p', 'aide', 'Les réglages de cet élément ne peuvent pas être affichés.')); }
@@ -760,7 +840,7 @@
   }
 
   /* ---------- ruban ---------- */
-  const ONGLETS = [['creer', 'Créer'], ['jeu', 'Jeu'], ['modifier', 'Modifier'], ['maillage', 'Maillage'], ['vue', 'Vue'], ['imprimer', 'Imprimer'], ['physique', 'Physique'], ['comprendre', 'Comprendre']];
+  const ONGLETS = [['creer', 'Créer'], ['modifier', 'Modifier'], ['maillage', 'Maillage'], ['jeu', 'Jeu'], ['vue', 'Vue'], ['imprimer', 'Imprimer'], ['physique', 'Physique'], ['comprendre', 'Comprendre']];
   const VUES = { iso: [-0.9, 0.5], face: [-Math.PI / 2, 0.0001], arriere: [Math.PI / 2, 0.0001], droite: [0, 0.0001], gauche: [Math.PI, 0.0001], dessus: [-Math.PI / 2, Math.PI / 2 - 0.001] };
   function allerVue(nom) {
     const [az, e1] = VUES[nom], c = cam3d(), a0 = c.az, e0 = c.el, t0 = performance.now();
@@ -819,9 +899,17 @@
     } else if (onglet === 'physique') {
       LAB.ruban(G, B);
     } else if (onglet === 'modifier') {
-      const sans = !o; let z = G('Élément');
-      B(z, 'dupliquer', 'Dupliquer', () => commande('dupliquer'), { inactif: sans, titre: 'Copier l’élément sélectionné (Ctrl + D)' });
-      B(z, 'supprimer', 'Supprimer', () => commande('supprimer'), { inactif: sans, titre: 'Supprimer l’élément sélectionné (Suppr)' });
+      const sans = !o; let z = G('Presse-papiers');
+      B(z, 'couper', 'Couper', () => copier(true), { inactif: sans, touche: 'Ctrl X' });
+      B(z, 'copier', 'Copier', () => copier(false), { inactif: sans, touche: 'Ctrl C' });
+      B(z, 'coller', 'Coller', coller, { inactif: !presse, touche: 'Ctrl V', titre: 'Coller l’élément copié, décalé de 10 mm' });
+      B(z, 'dupliquer', 'Dupliquer', () => commande('dupliquer'), { inactif: sans, touche: 'Ctrl D', titre: 'Copier l’élément choisi juste à côté' });
+      B(z, 'supprimer', 'Supprimer', () => commande('supprimer'), { inactif: sans, touche: 'Suppr' });
+      z = G('Taille');
+      B(z, 'agrandir', 'Agrandir', () => commande('agrandir'), { inactif: sans, titre: 'Agrandir de 10 % — n’importe quel volume, quelle que soit sa méthode de construction' });
+      B(z, 'reduire', 'Réduire', () => commande('reduire'), { inactif: sans, titre: 'Réduire de 10 %' });
+      B(z, 'taille', 'Taille d’origine', () => commande('tailleOrigine'), { inactif: sans, titre: 'Revenir à l’échelle 100 %. Les dimensions exactes se tapent dans Propriétés › Taille.' });
+      z = G('Maillage');
       B(z, 'convertir', 'En maillage', () => { onglet = 'maillage'; ED.convertir(true); }, { inactif: sans, touche: 'Tab', titre: 'Transformer l’élément en maillage éditable (sommets, arêtes, faces) et passer en mode Édition' });
       z = G('Rôle');
       B(z, 'plein', 'Plein', () => commande('plein'), { inactif: sans, actif: !!o && o.role !== 'creux', titre: 'L’élément ajoute de la matière' });
@@ -829,11 +917,13 @@
       z = G('Placer');
       B(z, 'poser', 'Poser', () => commande('poser'), { inactif: sans, titre: 'Poser l’élément sur le plateau' });
       B(z, 'centrer', 'Centrer', () => commande('centrer'), { inactif: sans, titre: 'Amener l’élément au centre du plateau' });
+      B(z, 'cercle', 'Déplacer au clavier', () => dire('Flèches : 1 mm · Maj + flèches : 10 mm · Ctrl + flèches : 0,1 mm · Page haut / Page bas : monter et descendre.'), { inactif: sans, titre: 'Rappel des raccourcis de déplacement' });
       B(z, 'tourner', 'Tourner 90°', () => commande('tourner'), { inactif: sans, titre: 'Quart de tour autour de l’axe vertical' });
       B(z, 'coucher', 'Coucher', () => commande('coucher'), { inactif: sans, titre: 'Basculer l’élément d’un quart de tour, puis le reposer' });
-      z = G('Affichage');
-      B(z, 'masquer', 'Masquer', () => commande('masquer'), { inactif: sans, titre: 'Un élément masqué n’est ni contrôlé ni exporté' });
-      B(z, 'afficher', 'Tout afficher', () => commande('afficherTout'), { inactif: !P.objets.some(x => x.vis === false) });
+      z = G('Répéter');
+      B(z, 'cercle', 'En cercle', () => ouvrirRepeter('cercle'), { inactif: sans, titre: 'Recopier l’élément plusieurs fois autour d’un axe vertical : créneaux d’une tour, couronne, dents, trous sur un cercle' });
+      B(z, 'ligne', 'En ligne', () => ouvrirRepeter('ligne'), { inactif: sans, titre: 'Recopier l’élément à intervalles réguliers dans une direction' });
+      B(G('Assembler'), 'fusionner', 'Fusionner', () => commande('fusionner'), { inactif: !P.objets.length, titre: 'Unir les éléments pleins visibles, enlever les perçages, et ne garder qu’un seul maillage' });
       z = G('Réparer le maillage'); const cr = cibleRep(), sansR = !cr, tr = 'Pour une pièce importée (fichier STL) ou une forme fusionnée. ';
       B(z, 'diagnostic', 'Diagnostic', () => app.reparer('diagnostic'), { inactif: sansR, titre: tr + 'Compter les défauts du maillage et les montrer dans la vue, sans rien changer.' });
       B(z, 'reparer', 'Tout réparer', () => app.reparer('tout'), { inactif: sansR, titre: tr + 'Recoudre, ôter les objets en double, remettre les faces à l’endroit, boucher les trous.' });
@@ -841,10 +931,9 @@
       B(z, 'retourner', 'Retourner les faces', () => app.reparer('retourner'), { inactif: sansR, titre: tr + 'Remettre à l’endroit les triangles tournés vers l’intérieur.' });
       B(z, 'boucher', 'Boucher les trous', () => app.reparer('boucher'), { inactif: sansR, titre: tr + 'Recoudre les arêtes qui ne se correspondent pas et fermer les petits trous.' });
       B(z, 'defauts', 'Montrer les défauts', () => { reglages.defauts = !reglages.defauts; sauverReglages(); app.majDecor(); ruban(); }, { actif: reglages.defauts, titre: 'Dessiner les arêtes fautives : ouvertes en rouge, en trop en violet, faces à l’envers en orange' });
-      z = G('Répéter');
-      B(z, 'cercle', 'En cercle', () => ouvrirRepeter('cercle'), { inactif: sans, titre: 'Recopier l’élément plusieurs fois autour d’un axe vertical : créneaux d’une tour, couronne, dents, trous sur un cercle' });
-      B(z, 'ligne', 'En ligne', () => ouvrirRepeter('ligne'), { inactif: sans, titre: 'Recopier l’élément à intervalles réguliers dans une direction' });
-      B(G('Assembler'), 'fusionner', 'Fusionner', () => commande('fusionner'), { inactif: !P.objets.length, titre: 'Unir les éléments pleins visibles, enlever les perçages, et ne garder qu’un seul maillage' });
+      z = G('Affichage');
+      B(z, 'masquer', 'Masquer', () => commande('masquer'), { inactif: sans, titre: 'Un élément masqué n’est ni contrôlé ni exporté' });
+      B(z, 'afficher', 'Tout afficher', () => commande('afficherTout'), { inactif: !P.objets.some(x => x.vis === false) });
     } else if (onglet === 'vue') {
       let z = G('Fenêtres');
       for (const n of [1, 2, 3, 4]) B(z, 'vues' + n, n + (n > 1 ? ' vues' : ' vue'), () => nbVues(n), { actif: vues.n === n, titre: 'Afficher ' + n + (n > 1 ? ' fenêtres de vue côte à côte : glisse les séparateurs pour les redimensionner' : ' seule fenêtre de vue') });
@@ -1064,7 +1153,7 @@
       const t = o && T[o.type]; let ok = !!t && o.etat && typeof o.etat === 'object' && trois(o.pos) && trois(o.rot);
       if (ok) { try { const i = Object.create(t.proto); i.etat = copie(o.etat); if (i.apresChargement) i.apresChargement(); const m = i.construire(true); ok = !!m && m.v.length % 3 === 0 && m.f.length % 3 === 0 && m.v.every(x => typeof x === 'number' && isFinite(x)) && m.f.every(x => Number.isInteger(x) && x >= 0 && x < m.v.length / 3); } catch (e) { ok = false; } }
       if (!ok) { rejets++; continue; }
-      bon.objets.push({ id: ++bon.n, nom: typeof o.nom === 'string' && o.nom.trim() ? o.nom.trim().slice(0, 40) : t.nom, type: o.type, etat: copie(o.etat), pos: o.pos.slice(), rot: o.rot.slice(), role: o.role === 'creux' ? 'creux' : 'plein', vis: o.vis !== false, coul: Number.isInteger(o.coul) ? Math.abs(o.coul) % COULEURS.length : 0 });
+      bon.objets.push({ id: ++bon.n, nom: typeof o.nom === 'string' && o.nom.trim() ? o.nom.trim().slice(0, 40) : t.nom, type: o.type, etat: copie(o.etat), pos: o.pos.slice(), rot: o.rot.slice(), ech: trois(o.ech) && o.ech.every(x => x > 0.01 && x < 100) ? o.ech.slice() : [1, 1, 1], role: o.role === 'creux' ? 'creux' : 'plein', vis: o.vis !== false, coul: Number.isInteger(o.coul) ? Math.abs(o.coul) % COULEURS.length : 0 });
     }
     bon.rejets = rejets; return bon;
   }
@@ -1250,7 +1339,9 @@
   const AIDE = `
 <p><b>1. Créer.</b> Dans l’onglet <b>Créer</b>, clique un outil (Pavé, Révolution, Voxels…), puis clique sur le plateau : l’élément est posé là. Un clic sur le dessus d’un élément pose le nouveau dessus.</p>
 <p><b>2. Régler.</b> L’élément sélectionné montre ses réglages dans la fenêtre <b>Propriétés</b>, à gauche : nom, rôle, position, puis sa forme. Les points de contrôle, les faces ou les cubes se manipulent directement dans la vue.</p>
-<p><b>3. Placer.</b> Dans la vue, la poignée <b>bleue</b> déplace l’élément sur le plateau, la <b>verte</b> le monte, la <b>violette</b> le fait tourner.</p>
+<p><b>3. Placer.</b> Dans la vue, la poignée <b>bleue</b> déplace l’élément sur le plateau, la <b>verte</b> le monte, la <b>violette</b> le fait tourner. Au clavier, les <b>flèches</b> déplacent de 1 mm — <kbd>Maj</kbd> pour 10 mm, <kbd>Ctrl</kbd> pour 0,1 mm — et <kbd>Page haut</kbd> / <kbd>Page bas</kbd> montent et descendent.</p>
+<p><b>4. Redimensionner.</b> Fenêtre <b>Propriétés</b>, bloc <b>Taille</b> : les trois <b>dimensions en millimètres</b> se tapent directement, et <b>Garder les proportions</b> fait suivre les deux autres. L’échelle marche sur <b>n’importe quel volume</b>, quelle que soit la méthode qui l’a construit — un pavé, une pièce tournée, une forme subdivisée, un fichier STL importé. Le ruban <b>Modifier</b> a aussi <b>Agrandir</b>, <b>Réduire</b> et <b>Taille d’origine</b>. Les cotes de la forme elle-même (longueur d’un pavé, diamètre d’un cylindre) restent dans le bloc <b>Forme</b> : l’échelle les multiplie.</p>
+<p><b>Copier et coller.</b> Onglet <b>Modifier</b>, groupe <b>Presse-papiers</b>, ou au clavier : <kbd>Ctrl</kbd> + <kbd>C</kbd> copier, <kbd>Ctrl</kbd> + <kbd>X</kbd> couper, <kbd>Ctrl</kbd> + <kbd>V</kbd> coller (la copie arrive décalée de 10 mm), <kbd>Ctrl</kbd> + <kbd>D</kbd> dupliquer sur place, <kbd>Suppr</kbd> supprimer.</p>
 <p><b>Insérer un fichier STL.</b> Onglet <b>Créer</b>, bouton <b>Fichier STL</b> (ou menu Fichier) : une pièce dessinée dans un autre logiciel arrive sur le plateau, centrée et posée. Elle se déplace, se tourne, se perce et se contrôle comme les autres ; seule son <b>échelle</b> se règle.</p>
 <p><b>L’onglet Jeu.</b> Tous les outils d’une <b>pièce de jeu</b> (pion, tour, cavalier, fou, dame, roi) réunis au même endroit, dans l’ordre du travail : <b>Tourner la pièce</b> (profil tourné, révolution), <b>Ajouter</b> ce qui ne tourne pas (pavé, cylindre, sphère, prisme), <b>Creuser</b> (plein ou perçage), <b>Répéter</b> (en cercle, en ligne), <b>Mesurer</b> (mesure et boîte englobante), <b>Finir</b> (poser, centrer, fusionner, exporter en STL) et <b>Modèle</b> (le jeu d’échecs d’exemple, la méthode du tournage). Ce sont les mêmes outils que dans les autres onglets : rien de nouveau à apprendre, tout est simplement rassemblé.</p>
 <p><b>Mesurer.</b> Onglet <b>Jeu</b> ou <b>Vue</b>, bouton <b>Mesurer</b> : clique <b>deux points</b> dans la vue. Chaque point s’<b>accroche au sommet</b> le plus proche de la facette visée ; sinon il se pose à l’endroit cliqué, ou sur le plateau. La <b>distance</b>, les <b>écarts X, Y et Z</b> et la distance <b>à plat</b> s’affichent dans Propriétés et dans la barre du bas ; dans la vue, un trait relie les deux points et un escalier fin montre les trois écarts. Un nouveau clic recommence une mesure, <kbd>Échap</kbd> quitte l’outil.</p>
@@ -1268,7 +1359,8 @@
 <p><b>6. Plusieurs vues.</b> Onglet <b>Vue</b> : affiche 1, 2, 3 ou 4 fenêtres. Le <b>menu déroulant en haut à gauche</b> de chaque fenêtre choisit ce qu’elle montre : 3D, plan (dessus), face, arrière, côté droit, côté gauche ou <b>section</b>. Glisse les <b>séparateurs</b> entre les fenêtres pour les redimensionner. Les vues en plan, de face, de côté et la section sont sans perspective : on y glisse pour déplacer la vue, et on peut y sélectionner et déplacer les éléments comme en 3D.</p>
 <p><b>La section</b> coupe la pièce par un plan vertical : le curseur de la fenêtre déplace ce plan, la matière coupée est hachurée, et un trait de coupe fléché apparaît sur le plateau dans les autres vues.</p>
 <p><b>7. Imprimer.</b> Le volet <b>Impression 3D</b> dit si la pièce est imprimable. L’onglet <b>Imprimer</b> montre les couches et exporte le fichier STL.</p>
-<p><b>Raccourcis.</b> <kbd>Ctrl</kbd> + <kbd>Z</kbd> annuler · <kbd>Ctrl</kbd> + <kbd>Y</kbd> rétablir · <kbd>Ctrl</kbd> + <kbd>D</kbd> dupliquer · <kbd>Suppr</kbd> supprimer · <kbd>F</kbd> cadrer · <kbd>Échap</kbd> lâcher l’outil ou la sélection.</p>`;
+<p><b>Raccourcis.</b> <kbd>Ctrl</kbd> + <kbd>Z</kbd> annuler · <kbd>Ctrl</kbd> + <kbd>Y</kbd> rétablir · <kbd>Ctrl</kbd> + <kbd>C</kbd> copier · <kbd>Ctrl</kbd> + <kbd>X</kbd> couper · <kbd>Ctrl</kbd> + <kbd>V</kbd> coller · <kbd>Ctrl</kbd> + <kbd>D</kbd> dupliquer · <kbd>Suppr</kbd> supprimer · <kbd>flèches</kbd> déplacer de 1 mm (<kbd>Maj</kbd> 10 mm, <kbd>Ctrl</kbd> 0,1 mm) · <kbd>Page haut</kbd> / <kbd>Page bas</kbd> monter et descendre · <kbd>Tab</kbd> éditer le maillage · <kbd>F</kbd> cadrer · <kbd>Échap</kbd> lâcher l’outil ou la sélection.</p>
+<p><b>À la souris.</b> Clic : choisir un élément · glisser : tourner la vue · clic droit ou <kbd>Maj</kbd> + glisser : déplacer la vue · molette : zoomer.</p>`;
   const APROPOS = `
 <p>Version ${VERSION}. <b>Model Educ Studio est un outil pédagogique, pas un logiciel professionnel.</b> Il fait manipuler, dans une interface à ruban, sept méthodes de modélisation 3D, les règles de base de l’impression 3D et quelques lois de la mécanique. Il ne remplace ni un logiciel de CAO (Fusion 360, FreeCAD, Blender, Revit…), ni un trancheur (Cura, PrusaSlicer, Bambu Studio).</p>
 <p><b>Ce que le contrôle vérifie.</b> Maillage étanche, dimensions et plateau, volume, surplombs à plus de 45°, surface de contact, morceaux séparés. <b>Ce qu’il ne vérifie pas :</b> l’épaisseur minimale des parois, les faces qui se traversent, les ponts. La masse est un ordre de grandeur (PLA à 1,24 g/cm³, coque de 0,8 mm, remplissage à 15 %).</p>
@@ -1314,7 +1406,20 @@
     if ((e.ctrlKey || e.metaKey) && k === 'z') { e.preventDefault(); annuler(); }
     else if ((e.ctrlKey || e.metaKey) && k === 'y') { e.preventDefault(); retablir(); }
     else if ((e.ctrlKey || e.metaKey) && k === 'd') { e.preventDefault(); commande('dupliquer'); }
+    else if ((e.ctrlKey || e.metaKey) && k === 'c') { e.preventDefault(); copier(false); }
+    else if ((e.ctrlKey || e.metaKey) && k === 'x') { e.preventDefault(); copier(true); }
+    else if ((e.ctrlKey || e.metaKey) && k === 'v') { e.preventDefault(); coller(); }
     else if (e.key === 'Delete') commande('supprimer');
+    else if (/^Arrow(Left|Right|Up|Down)$|^Page(Up|Down)$/.test(e.key)) {
+      /* déplacer au clavier : 1 mm, 10 mm avec Maj, 0,1 mm avec Ctrl — comme dans les logiciels de dessin */
+      const o = selO(); if (!o) return;
+      e.preventDefault();
+      const d = e.shiftKey ? 10 : (e.ctrlKey || e.metaKey) ? 0.1 : 1;
+      const v = { ArrowLeft: [-d, 0, 0], ArrowRight: [d, 0, 0], ArrowUp: [0, d, 0], ArrowDown: [0, -d, 0], PageUp: [0, 0, d], PageDown: [0, 0, -d] }[e.key];
+      for (let i = 0; i < 3; i++) o.pos[i] = Math.round((o.pos[i] + v[i]) * 100) / 100;
+      monde(o); if (cache(o).bb[0][2] < -1e-9) poserSurPlateau(o);
+      app.valider(); app.panneau();
+    }
     else if (k === 'f' && !e.ctrlKey && !e.metaKey) app.cadrer(!!selO());
   });
 

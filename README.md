@@ -8,7 +8,9 @@ Atelier de modélisation 3D pour l’impression 3D, dans une interface « à rub
 
 - **Créer** : poser sur le plateau des éléments issus de huit méthodes de modélisation — solides (pavé, cylindre, cône, sphère, tore, prisme), courbes NURBS (révolution), **profil tourné** (tournage), maillage polygonal, subdivision de surface, surfaces implicites (boules, gyroïde), voxels, pièces paramétriques (équerre, boîte, roue dentée).
 - **Régler** : nom, rôle, couleur, position, rotation et forme dans la fenêtre Propriétés ; points de contrôle, faces et cubes directement dans la vue.
-- **Modifier** : dupliquer, supprimer, percer (un élément « perçage » enlève de la matière), **répéter en cercle ou en ligne**, fusionner, poser, centrer, tourner.
+- **Modifier** : ruban rangé comme dans les logiciels à ruban — **Presse-papiers** (couper Ctrl X, copier Ctrl C, coller Ctrl V, dupliquer Ctrl D, supprimer), **Taille**, **Maillage**, **Rôle** (plein / perçage), **Placer**, **Répéter**, **Assembler**, **Réparer le maillage**, **Affichage**.
+- **Taille** : une échelle propre à chaque élément, qui marche sur **n'importe quel volume** quelle que soit sa méthode de construction. Les trois dimensions se tapent **en millimètres** dans Propriétés, avec « garder les proportions » ; le ruban offre Agrandir, Réduire et Taille d'origine.
+- **Au clavier** : flèches pour déplacer de 1 mm (10 mm avec Maj, 0,1 mm avec Ctrl), Page haut / Page bas pour monter et descendre, et les raccourcis habituels du presse-papiers.
 - **Onglet Jeu** : tous les outils d’une pièce de jeu réunis dans l’ordre du travail — tourner, ajouter, creuser, répéter, mesurer, finir (poser, centrer, fusionner, exporter), plus le jeu d’échecs d’exemple. Ce sont les outils existants, rassemblés.
 - **Mesurer** (onglets Jeu et Vue) : deux clics dans la vue, avec accrochage au sommet le plus proche de la facette visée ; distance, écarts X / Y / Z et distance à plat, affichés dans Propriétés, dans la barre d’état et dessinés dans la vue.
 - **Boîte englobante** (onglets Jeu et Vue) : montrer ou cacher l’encombrement de la pièce — la plus petite boîte qui la contient — avec ses trois cotes.
