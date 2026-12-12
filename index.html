@@ -255,7 +255,7 @@ kbd{font:inherit;font-size:12.5px;background:var(--fond);border:1px solid var(--
   <div id="attente-bas">
     <p id="attente-titre">Model Educ Studio</p>
     <p id="attente-sous">Modéliser en 3D, vérifier, imprimer</p>
-    <p id="attente-txt">chargement <b id="attente-pct">0 %</b><span id="attente-ver">version 1.9</span></p>
+    <p id="attente-txt">chargement <b id="attente-pct">0 %</b><span id="attente-ver">version 1.10</span></p>
     <div id="attente-licence" role="note">
       <p class="al-titre">Licence Creative Commons <b>CC BY-NC-SA 4.0</b></p>
       <p class="al-texte">Libre pour enseigner et apprendre, à trois conditions : citer l’auteur · pas d’usage commercial · partager les adaptations dans les mêmes conditions.</p>
@@ -496,11 +496,17 @@ kbd{font:inherit;font-size:12.5px;background:var(--fond);border:1px solid var(--
   <p id="repSujet">Aucun élément choisi.</p>
   <div class="formulaire">
     <label for="repMotif">Motif</label>
-    <select id="repMotif"><option value="cercle">En cercle, autour d’un axe vertical</option><option value="ligne">En ligne, dans une direction</option></select>
+    <select id="repMotif"><option value="cercle">En cercle, autour d’un axe</option><option value="ligne">En ligne, dans une direction</option></select>
     <label for="repN">Nombre total</label>
     <input type="number" id="repN" min="2" max="60" value="4">
-    <span class="repC">Centre du cercle</span>
-    <div class="xyz repC">X <input type="number" id="repCX" step="1" value="0"> Y <input type="number" id="repCY" step="1" value="0"> <button type="button" id="repAxe">Axe de la pièce</button></div>
+    <label for="repAxeDir" class="repC">Axe de rotation</label>
+    <select id="repAxeDir" class="repC"><option value="z">Vertical (Z)</option><option value="x">Horizontal, dans le sens X</option><option value="y">Horizontal, dans le sens Y</option><option value="piece">L’axe d’une pièce existante…</option></select>
+    <label for="repAxePiece" class="repC repP">Reprendre l’axe de</label>
+    <select id="repAxePiece" class="repC repP"></select>
+    <span class="repC">Il passe par</span>
+    <div class="xyz repC">X <input type="number" id="repCX" step="1" value="0"> Y <input type="number" id="repCY" step="1" value="0"> Z <input type="number" id="repCZ" step="1" value="0"></div>
+    <span class="repC"></span>
+    <div class="repC"><button type="button" id="repAxe">Prendre la pièce choisie</button></div>
     <label for="repAngle" class="repC">Angle total</label>
     <select id="repAngle" class="repC"><option value="360">360° — tour complet</option><option value="180">180° — un demi-tour</option><option value="90">90° — un quart</option></select>
     <span class="repC">Rotation</span>

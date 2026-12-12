@@ -17,7 +17,7 @@
   const sauverReglages = () => ecrire('reglages', reglages);
 
   const COULEURS = [[0.60, 0.70, 0.79], [0.52, 0.76, 0.78], [0.58, 0.76, 0.60], [0.80, 0.63, 0.76], [0.86, 0.81, 0.55], [0.74, 0.74, 0.74]];
-  const VERSION = '1.9';
+  const VERSION = '1.10';
   const ROUGE = [0.87, 0.22, 0.16], ORANGE = [0.85, 0.3, 0.05, 1], LIMITE = 4500;
   const teinte = c => [c[0] * 0.5 + 0.49, c[1] * 0.5 + 0.34, c[2] * 0.5 + 0.2];
 
@@ -1239,7 +1239,7 @@
 <p><b>Mesurer.</b> Onglet <b>Jeu</b> ou <b>Vue</b>, bouton <b>Mesurer</b> : clique <b>deux points</b> dans la vue. Chaque point s’<b>accroche au sommet</b> le plus proche de la facette visée ; sinon il se pose à l’endroit cliqué, ou sur le plateau. La <b>distance</b>, les <b>écarts X, Y et Z</b> et la distance <b>à plat</b> s’affichent dans Propriétés et dans la barre du bas ; dans la vue, un trait relie les deux points et un escalier fin montre les trois écarts. Un nouveau clic recommence une mesure, <kbd>Échap</kbd> quitte l’outil.</p>
 <p><b>Boîte englobante.</b> Même groupe, bouton <b>Boîte englobante</b> : il montre ou cache la plus petite boîte qui contient toute la pièce, avec ses <b>trois cotes</b> (largeur, profondeur, hauteur). C’est l’<b>encombrement</b> : ce qu’il faut connaître pour savoir si la pièce entre dans l’imprimante, dans une boîte de jeu, ou à côté de ses voisines.</p>
 <p><b>Tourner une pièce (profil tourné).</b> Onglet <b>Créer</b>, groupe <b>Tournage</b> : le profil <b>passe par les points</b> que tu poses, ce qui permet de lire les cotes directement. Tire les points dans la vue, ou tape le rayon et la hauteur dans <b>Propriétés</b> ; chaque sommet peut recevoir un <b>congé</b> (un arrondi). L’<b>évidement sous la base</b> creuse un logement, pour alléger la pièce ou y coller un feutre. C’est la méthode des pieds, des boutons, des barreaux — et des pièces de jeu : pion, tour, fou, dame, roi.</p>
-<p><b>Répéter un élément.</b> Onglet <b>Modifier</b>, groupe <b>Répéter</b> : <b>En cercle</b> recopie l’élément autour d’un axe vertical (les créneaux d’une tour, la couronne d’une dame, des trous sur un cercle) ; <b>En ligne</b> le recopie à intervalles réguliers. Donne le centre du cercle — le bouton « Axe de la pièce » reprend la position de l’élément choisi. Un élément en <b>perçage</b> répété creuse autant de fois la pièce qu’il traverse.</p>
+<p><b>Répéter un élément.</b> Onglets <b>Jeu</b> et <b>Modifier</b>, groupe <b>Répéter</b> : <b>En cercle</b> recopie l’élément autour d’un axe (les créneaux d’une tour, la couronne d’une dame, les rayons d’une roue) ; <b>En ligne</b> le recopie à intervalles réguliers. Pour le cercle, tu choisis l’<b>axe de rotation</b> : <b>vertical</b>, <b>horizontal</b> dans le sens X ou Y, ou bien <b>l’axe d’une pièce existante</b> — l’application lit alors l’axe propre de cette pièce, qu’il soit vertical, horizontal ou incliné (une pièce couchée a un axe couché). Tu donnes ensuite le <b>point de passage</b> (X, Y, Z), que le bouton « Prendre la pièce choisie » remplit tout seul. Autour d’un axe horizontal, des copies passent sous le plateau : « Poser » les remonte. Un élément en <b>perçage</b> répété creuse autant de fois la pièce qu’il traverse.</p>
 <p><b>Vis et écrous normalisés.</b> Onglet <b>Créer</b>, groupe <b>Visserie</b> : une vis (tête hexagonale, tête CHC ou tige filetée) ou un écrou, au filetage métrique ISO. Dans <b>Propriétés</b>, choisis le diamètre (M2 à M24), le <b>pas</b> parmi ceux de la norme ISO 261 (pas gros ou pas fin), la longueur et le sens du filet ; la désignation normalisée s’affiche. Le <b>jeu pour l’impression</b> laisse la vis entrer dans un écrou imprimé.</p>
 <p><b>Éditer un maillage (comme dans Blender).</b> Choisis un élément et appuie sur <kbd>Tab</kbd> (ou onglet <b>Maillage</b>) : un pavé, un cylindre, une pièce importée… devient un <b>maillage éditable</b>. En <b>mode Édition</b>, choisis des sommets (<kbd>1</kbd>), des arêtes (<kbd>2</kbd>) ou des faces (<kbd>3</kbd>) — <kbd>Maj</kbd> + clic pour en ajouter, <kbd>A</kbd> pour tout — puis un outil : Extruder <kbd>E</kbd>, Insérer <kbd>I</kbd>, Couper en boucle <kbd>Ctrl</kbd> <kbd>R</kbd>, Biseauter <kbd>Ctrl</kbd> <kbd>B</kbd>, Remplir <kbd>F</kbd>, Relier <kbd>J</kbd>, Couteau <kbd>K</kbd>, Dissoudre <kbd>Ctrl</kbd> <kbd>X</kbd>, Fusionner <kbd>M</kbd>, Glisser <kbd>G</kbd> <kbd>G</kbd>, Déplacer <kbd>G</kbd>, Échelle <kbd>S</kbd>, Tourner <kbd>R</kbd>, Supprimer <kbd>X</kbd>. Bouge la souris, clique pour valider, <kbd>Échap</kbd> pour annuler ; on peut taper une valeur, et <kbd>X</kbd> <kbd>Y</kbd> <kbd>Z</kbd> pour rester sur un axe. Le bloc <b>Ajuster</b> corrige ensuite la dernière opération. <kbd>Tab</kbd> pour terminer.</p>
 <p><b>Réparer un maillage.</b> Une pièce importée n’est pas toujours <b>étanche</b>. Onglet <b>Modifier</b>, groupe <b>Réparer le maillage</b> : le <b>Diagnostic</b> compte les défauts et les dessine dans la vue ; <b>Tout réparer</b> recoud les arêtes, ôte les objets en double, remet les faces à l’endroit et bouche les petits trous.</p>
@@ -1316,20 +1316,39 @@
   function ouvrirRepeter(motif) {
     const o = selO(); if (!o) return dire('Choisis d’abord l’élément à répéter.', true);
     $('repMotif').value = motif;
-    $('repCX').value = 0; $('repCY').value = 0;
+    /* la liste des pièces dont on peut reprendre l'axe */
+    const sl = $('repAxePiece'), avant = sl.value; sl.innerHTML = '';
+    for (const x of P.objets) { const op = document.createElement('option'); op.value = x.id; op.textContent = x.nom; sl.appendChild(op); }
+    sl.value = [...sl.options].some(op => op.value === avant) ? avant : String(o.id);
+    $('repCX').value = 0; $('repCY').value = 0; $('repCZ').value = 0;
     majRepeter(); ouvrirFenetre('fenRepeter');
   }
+  /* l'axe demandé : une direction et un point de passage */
+  function axeRepeter() {
+    const d = $('repAxeDir').value, p = [+$('repCX').value || 0, +$('repCY').value || 0, +$('repCZ').value || 0];
+    if (d !== 'piece') return { u: d === 'x' ? [1, 0, 0] : d === 'y' ? [0, 1, 0] : [0, 0, 1], p, nom: d === 'z' ? 'vertical' : 'horizontal, dans le sens ' + d.toUpperCase() };
+    const o = obj(+$('repAxePiece').value);
+    if (!o) return { u: [0, 0, 1], p, nom: 'vertical' };
+    const R = mat(o.rot), u = V.norm([R[2], R[5], R[8]]);                    // l'axe propre de la pièce : son Z local, vu dans le monde
+    const dr = Math.abs(u[2]) > 0.999 ? 'vertical' : Math.abs(u[0]) > 0.999 ? 'horizontal, dans le sens X' : Math.abs(u[1]) > 0.999 ? 'horizontal, dans le sens Y' : Math.abs(u[2]) < 0.001 ? 'horizontal' : 'incliné';
+    return { u, p, nom: dr + ', celui de « ' + o.nom + ' »' };
+  }
   function majRepeter() {
-    const o = selO(), cercle = $('repMotif').value === 'cercle';
+    const o = selO(), cercle = $('repMotif').value === 'cercle', surPiece = $('repAxeDir').value === 'piece';
     document.querySelectorAll('#fenRepeter .repC').forEach(x => { x.style.display = cercle ? '' : 'none'; });
     document.querySelectorAll('#fenRepeter .repL').forEach(x => { x.style.display = cercle ? 'none' : ''; });
+    if (cercle) document.querySelectorAll('#fenRepeter .repP').forEach(x => { x.style.display = surPiece ? '' : 'none'; });
     $('repSujet').innerHTML = o ? 'L’élément <b>« ' + o.nom + ' »</b> sera recopié. Les copies gardent son rôle : un <b>perçage</b> répété creuse autant de fois la pièce qu’il traverse.' : 'Aucun élément choisi.';
     $('repCreer').disabled = !o;
     const n = Math.max(2, Math.min(60, Math.round(+$('repN').value) || 2));
-    $('repAide').textContent = cercle
-      ? 'Les copies tournent autour de l’axe vertical qui passe par le centre donné. Pour des créneaux ou une couronne, place le centre sur l’axe de la pièce à creuser (bouton « Axe de la pièce » si c’est elle qui est choisie).'
-      : 'Chaque copie est décalée du pas indiqué par rapport à la précédente.';
-    $('repAide').textContent += ' ' + (n - 1) + ' copie' + (n > 2 ? 's seront créées' : ' sera créée') + ' en plus de l’original.';
+    let t;
+    if (!cercle) t = 'Chaque copie est décalée du pas indiqué par rapport à la précédente.';
+    else {
+      const a = axeRepeter();
+      t = 'Axe ' + a.nom + ', passant par (' + nb(a.p[0], 1) + ' · ' + nb(a.p[1], 1) + ' · ' + nb(a.p[2], 1) + '). Pour des créneaux ou une couronne, pose l’axe sur celui de la pièce à creuser.';
+      if (Math.abs(a.u[2]) < 0.999) t += ' Attention : autour d’un axe horizontal ou incliné, des copies passent sous le plateau — « Poser » les remonte.';
+    }
+    $('repAide').textContent = t + ' ' + (n - 1) + ' copie' + (n > 2 ? 's seront créées' : ' sera créée') + ' en plus de l’original.';
   }
   function repeter() {
     const o = selO(); if (!o) return;
@@ -1337,14 +1356,13 @@
     if (P.objets.length + n - 1 > LIMITE_OBJETS) return dire('Trop d’éléments : le projet est limité à ' + LIMITE_OBJETS + '. Réduis le nombre de copies, ou fusionne d’abord.', true);
     const faire = k => { const c = copie(o); c.id = ++P.n; c.nom = o.nom + ' ' + (k + 1); P.objets.push(c); return c; };
     if ($('repMotif').value === 'cercle') {
-      const cx = +$('repCX').value || 0, cy = +$('repCY').value || 0, total = +$('repAngle').value || 360, tourner = $('repTourner').checked;
+      const ax = axeRepeter(), total = +$('repAngle').value || 360, tourner = $('repTourner').checked;
       const complet = Math.abs(total - 360) < 1e-9, pas = total * Math.PI / 180 / (complet ? n : n - 1);
-      const dx = o.pos[0] - cx, dy = o.pos[1] - cy;
+      const Q = ME.Phys, r0 = V.sub(o.pos, ax.p), R0 = Q.deEuler(o.rot);
       for (let k = 1; k < n; k++) {
-        const c = faire(k), a = pas * k;
-        c.pos[0] = Math.round((cx + dx * Math.cos(a) - dy * Math.sin(a)) * 100) / 100;
-        c.pos[1] = Math.round((cy + dx * Math.sin(a) + dy * Math.cos(a)) * 100) / 100;
-        if (tourner) c.rot[2] = Math.round((((o.rot[2] + a * 180 / Math.PI) % 360) + 360) % 360 * 100) / 100;
+        const c = faire(k), Rk = Q.rot(ax.u, pas * k);                      // rotation autour d'un axe quelconque (Rodrigues)
+        c.pos = V.add(ax.p, Q.app(Rk, r0)).map(x => Math.round(x * 100) / 100);
+        if (tourner) c.rot = Q.versEuler(Q.mul(Rk, R0));
       }
     } else {
       const px = +$('repPX').value || 0, py = +$('repPY').value || 0, pz = +$('repPZ').value || 0;
@@ -1355,7 +1373,11 @@
   }
   $('repMotif').addEventListener('change', majRepeter);
   $('repN').addEventListener('input', majRepeter);
-  $('repAxe').addEventListener('click', () => { const o = selO(); if (o) { $('repCX').value = Math.round(o.pos[0]); $('repCY').value = Math.round(o.pos[1]); } });
+  $('repAxeDir').addEventListener('change', () => { if ($('repAxeDir').value === 'piece') prendrePointPiece(+$('repAxePiece').value); majRepeter(); });
+  $('repAxePiece').addEventListener('change', () => { prendrePointPiece(+$('repAxePiece').value); majRepeter(); });
+  for (const id of ['repCX', 'repCY', 'repCZ', 'repAngle']) $(id).addEventListener('input', majRepeter);
+  function prendrePointPiece(id) { const o = obj(id); if (!o) return; $('repCX').value = Math.round(o.pos[0] * 100) / 100; $('repCY').value = Math.round(o.pos[1] * 100) / 100; $('repCZ').value = Math.round(o.pos[2] * 100) / 100; }
+  $('repAxe').addEventListener('click', () => { const o = selO(); if (!o) return; $('repAxeDir').value = 'piece'; $('repAxePiece').value = String(o.id); prendrePointPiece(o.id); majRepeter(); });
   $('repCreer').addEventListener('click', repeter);
 
   /* imprimante */
