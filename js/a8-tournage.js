@@ -94,6 +94,7 @@
 
   /* ---------- le contour fermé, dans le plan (rayon, cote) ---------- */
   A.contour = function (e, fin) {
+    if (!e.pts || e.pts.length < 2) return [];
     const pts = e.pts, z0 = pts[0].z, z1 = pts[pts.length - 1].z, peau = Math.max(0, e.peau || 0);
     const brut = A.profil(e, fin);
     if (peau > 0) {
@@ -110,6 +111,7 @@
   /* le profil de l'élève, avec ses congés appliqués */
   A.profil = function (e, fin) {
     const pts = e.pts, l = [];
+    if (!pts || !pts.length) return l;
     /* on retient, pour chaque point de l'élève, s'il a droit à un congé (deux droites de part et d'autre) */
     const droit = i => typeDe(pts[i]) === 'droite' && (i + 1 >= pts.length || typeDe(pts[i + 1]) === 'droite');
     l.push({ p: [pts[0].r, pts[0].z], c: droit(0) ? (pts[0].c || 0) : 0 });
@@ -178,6 +180,7 @@
   /* ---------- ce qu'on voit dans la vue : le profil, l'axe, les points ---------- */
   A.decor = function () {
     const e = this.etat, poly = [], crb = [], poig = [];
+    if (!e.pts || !e.pts.length) return { fantomes: [], poignees: [] };
     const seg = (a, b, l) => { const p = place(e, a[0], a[1]), q = place(e, b[0], b[1]); l.push(p[0], p[1], p[2], q[0], q[1], q[2]); };
     for (let i = 0; i < e.pts.length - 1; i++) seg([e.pts[i].r, e.pts[i].z], [e.pts[i + 1].r, e.pts[i + 1].z], poly);
     const c = A.contour(e, true);
@@ -204,8 +207,12 @@
 
   /* ---------- les réglages ---------- */
   A.panneau = function (el, ui) {
-    const e = this.etat, i = Math.min(e.sel, e.pts.length - 1), pt = e.pts[i], t = typeDe(pt);
+    const e = this.etat;
+    if (!e.pts || e.pts.length < 2) { ui.note(el, 'Ce profil est <b>vide</b>. Ouvre l’<b>esquisse</b> pour le dessiner : onglet <b>Jeu</b>, bouton <b>Dessiner un profil</b>.'); ui.boutons(el, [['Dessiner le profil…', () => ME.app.esquisser(false), { fort: true }]]); return; }
+    const e2 = e, i = Math.min(e.sel, e.pts.length - 1), pt = e.pts[i], t = typeDe(pt);
     const haut = Math.max(...e.pts.map(p => p.z)) - Math.min(...e.pts.map(p => p.z)), dia = 2 * Math.max(...e.pts.map(p => p.r));
+    void e2;
+    ui.boutons(el, [['Dessiner ce profil à l’esquisse…', () => ME.app.esquisser(false)]]);
     ui.note(el, 'Le profil <b>passe par les points</b> : tu lis les cotes directement. Tire les points dans la vue, ou tape-les ici. Chaque segment se trace comme dans une esquisse : <b>droite</b>, <b>arc</b>, <b>demi-cercle</b>, <b>arc par 3 points</b> ou <b>spline</b>.');
     ui.info(el, 'Hauteur ' + ui.nb(haut, 1) + ' mm · diamètre maxi ' + ui.nb(dia, 1) + ' mm · ' + e.pts.length + ' points');
     ui.titre(el, 'Point n° ' + (i + 1) + ' sur ' + e.pts.length);
