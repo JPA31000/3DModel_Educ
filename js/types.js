@@ -76,6 +76,50 @@
     comprendre: atelier('solides').comprendre
   };
 
+  /* ---------- la boule à sculpter : une icosphère, des triangles tous de la même taille ----------
+     On part d'un icosaèdre (20 triangles) et on recoupe chaque triangle en 4, autant de fois qu'on veut.
+     C'est le maillage qui se déforme le mieux : pas de pôles, pas de triangles étirés. */
+  ME.icosphere = function (r, niveau) {
+    const t = (1 + Math.sqrt(5)) / 2;
+    let v = [[-1, t, 0], [1, t, 0], [-1, -t, 0], [1, -t, 0], [0, -1, t], [0, 1, t], [0, -1, -t], [0, 1, -t], [t, 0, -1], [t, 0, 1], [-t, 0, -1], [-t, 0, 1]];
+    let f = [[0, 11, 5], [0, 5, 1], [0, 1, 7], [0, 7, 10], [0, 10, 11], [1, 5, 9], [5, 11, 4], [11, 10, 2], [10, 7, 6], [7, 1, 8], [3, 9, 4], [3, 4, 2], [3, 2, 6], [3, 6, 8], [3, 8, 9], [4, 9, 5], [2, 4, 11], [6, 2, 10], [8, 6, 7], [9, 8, 1]];
+    for (let s2 = 0; s2 < (niveau || 3); s2++) {
+      const vus = new Map(), g = [];
+      const milieu = (a, b) => {
+        const k = a < b ? a + ',' + b : b + ',' + a; let i = vus.get(k);
+        if (i === undefined) { i = v.length; v.push([(v[a][0] + v[b][0]) / 2, (v[a][1] + v[b][1]) / 2, (v[a][2] + v[b][2]) / 2]); vus.set(k, i); }
+        return i;
+      };
+      for (const [a, b, c] of f) { const ab = milieu(a, b), bc = milieu(b, c), ca = milieu(c, a); g.push([a, ab, ca], [b, bc, ab], [c, ca, bc], [ab, bc, ca]); }
+      f = g;
+    }
+    const V = [], F = [];
+    for (const p of v) { const l = Math.hypot(p[0], p[1], p[2]) || 1; V.push(p[0] / l * r, p[1] / l * r, p[2] / l * r + r); }
+    for (const q of f) F.push(q[0], q[1], q[2]);
+    return { v: V, f: F };
+  };
+
+  /* Sculpture : un maillage dense qu'on déforme au pinceau, comme une boule de terre. */
+  const sculpture = {
+    id: 'sculpture', fige: true, sculptable: true,
+    defaut: () => Object.assign(ME.icosphere(25, 4), { rev: 0 }),
+    construire() { return { v: this.etat.v, f: this.etat.f, lissage: 60 }; },
+    panneau(el, ui) {
+      ui.note(el, 'Une <b>sculpture</b> : un maillage dense qu’on déforme au <b>pinceau</b>, comme une boule de terre. Tous ses triangles ont à peu près la même taille, pour que la matière se pousse partout pareil.');
+      ui.info(el, (this.etat.f.length / 3).toLocaleString('fr-FR') + ' triangles · ' + (this.etat.v.length / 3).toLocaleString('fr-FR') + ' sommets');
+      ui.boutons(el, [['Sculpter…', () => ME.app.sculpter(false), { fort: true }]]);
+      ui.aide(el, 'Dans le mode Sculpture : glisse sur la pièce pour la déformer, glisse à côté pour tourner la vue. Maj lisse, Alt creuse.');
+    },
+    comprendre: `
+<p><b>Le principe.</b> On ne donne pas de cotes : on <b>pousse la matière</b> avec un pinceau, comme sur de la terre ou de la cire. Le maillage est <b>dense</b> — des milliers de petits triangles — et le pinceau déplace tous les sommets qui se trouvent sous lui, d’autant plus fort qu’ils sont près du centre.</p>
+<p><b>Les brosses.</b> <i>Tirer</i> et <i>Creuser</i> sortent ou rentrent la matière le long de la normale ; <i>Gonfler</i> pousse chaque sommet selon sa propre normale (la forme enfle) ; <i>Lisser</i> ramène chaque sommet vers la moyenne de ses voisins ; <i>Aplatir</i> ramène tout vers un plan ; <i>Pincer</i> resserre la matière vers le centre du pinceau, pour faire une arête ; <i>Déplacer</i> tire une zone entière comme avec le pouce.</p>
+<p><b>La symétrie</b> refait le même geste de l’autre côté : indispensable pour un visage, un animal, une pièce symétrique.</p>
+<p><b>Points forts.</b> Rapide, intuitif, sans aucun calcul : on voit tout de suite ce qu’on fait. C’est ainsi que se modèlent les personnages, les créatures, les bijoux, les reliefs.</p>
+<p><b>Limites.</b> Aucune cote : impossible de dire « 12 mm exactement ». Les fichiers sont lourds (beaucoup de triangles). Pour une pièce mécanique, les autres méthodes sont bien meilleures.</p>
+<p><b>Pour l’impression 3D.</b> Une sculpture s’imprime très bien : elle est déjà faite de triangles, comme un STL. Attention aux <b>parties trop fines</b> (moins de 1 mm, elles casseront) et aux <b>surplombs</b> : une forme très creusée demandera des supports.</p>
+<p class="logiciels"><b>Dans les vrais logiciels :</b> ZBrush, Blender (mode Sculpture), Mudbox, Nomad Sculpt sur tablette.</p>`
+  };
+
   /* Pièce importée d'un fichier STL : des triangles venus d'un autre logiciel. On ne peut régler que son échelle. */
   const importe = {
     id: 'importe', fige: true,
@@ -131,6 +175,7 @@
   ajouter('engrenage', 'Roue dentée', 'Paramétrique', 'Modélisation paramétrique', prereglage('parametrique', e => { e.modele = 'engrenage'; }));
   ajouter('vis', 'Vis', 'Visserie', 'Modélisation paramétrique (normes ISO)', ME.visserie.vis);
   ajouter('ecrou', 'Écrou', 'Visserie', 'Modélisation paramétrique (normes ISO)', ME.visserie.ecrou);
+  ajouter('sculpture', 'Sculpture', 'Sculpture', 'Sculpture numérique (maillage dense)', sculpture);
   ajouter('importe', 'Pièce importée', null, 'Maillage importé (fichier STL)', importe);
   ajouter('fige', 'Forme fusionnée', null, 'Maillage figé (résultat d’une fusion)', fige);
 })(globalThis.ME = globalThis.ME || {});

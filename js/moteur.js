@@ -100,7 +100,9 @@ void main(){ vec2 d=gl_PointCoord-0.5; float r=length(d); if(r>0.5) discard;
     const NEUTRE = [0, 0, 0, -1], LOIN = 4000;
     const vue = {
       fenetres: [nouvelle()], active: 0, nouvelleFenetre: nouvelle, coupe: null, poignees: [],
-      surClic: null, surSurvol: null, surPoigneeDebut: null, surPoigneeGlisse: null, surPoigneeFin: null, surActive: null
+      surClic: null, surSurvol: null, surPoigneeDebut: null, surPoigneeGlisse: null, surPoigneeFin: null, surActive: null,
+      /* le pinceau : si surPinceauDebut renvoie vrai, le glisser sculpte au lieu de tourner la vue */
+      surPinceauDebut: null, surPinceauGlisse: null, surPinceauFin: null
     };
     Object.defineProperty(vue, 'cam', { get: () => vue.fenetres[0].cam });
     let sale = true;
@@ -291,6 +293,8 @@ void main(){ vec2 d=gl_PointCoord-0.5; float r=length(d); if(r>0.5) discard;
       if (h) {
         geste = { type: 'poignee', f, id: h.id, x0: ev.clientX, y0: ev.clientY, bouge: false, p0: h.p.slice() };
         if (vue.surPoigneeDebut) vue.surPoigneeDebut(h.id);
+      } else if (ev.button === 0 && vue.surPinceauDebut && vue.surPinceauDebut(vue.rayon(ev.clientX, ev.clientY, f), ev)) {
+        geste = { type: 'pinceau', f, x0: ev.clientX, y0: ev.clientY, bouge: false, bouton: 0 };
       } else {
         /* dans une vue parallèle (plan, face, côté, section), glisser déplace la vue : on ne la fait pas tourner */
         geste = { type: (f.ortho || ev.button === 2 || ev.button === 1 || ev.shiftKey) ? 'pan' : 'orbite', f, x0: ev.clientX, y0: ev.clientY, x: ev.clientX, y: ev.clientY, bouge: false, bouton: ev.button };
@@ -317,6 +321,7 @@ void main(){ vec2 d=gl_PointCoord-0.5; float r=length(d); if(r>0.5) discard;
         if (geste.bouge && vue.surPoigneeGlisse) vue.surPoigneeGlisse(geste.id, vue.rayon(ev.clientX, ev.clientY, f), geste.p0);
         return;
       }
+      if (geste.type === 'pinceau') { if (vue.surPinceauGlisse) vue.surPinceauGlisse(vue.rayon(ev.clientX, ev.clientY, f), ev); return; }
       if (geste.type === 'pince') return;
       const dx = ev.clientX - geste.x, dy = ev.clientY - geste.y; geste.x = ev.clientX; geste.y = ev.clientY;
       if (!geste.bouge) return;
@@ -334,6 +339,7 @@ void main(){ vec2 d=gl_PointCoord-0.5; float r=length(d); if(r>0.5) discard;
       const g = geste; geste = null;
       if (!g) return;
       if (g.type === 'poignee') { if (vue.surPoigneeFin) vue.surPoigneeFin(g.id, g.bouge); return; }
+      if (g.type === 'pinceau') { if (vue.surPinceauFin) vue.surPinceauFin(g.bouge); return; }
       if (g.type !== 'pince' && !g.bouge && g.bouton === 0 && vue.surClic) vue.surClic(vue.rayon(ev.clientX, ev.clientY, g.f), ev);
     }
     canvas.addEventListener('pointerup', fin);

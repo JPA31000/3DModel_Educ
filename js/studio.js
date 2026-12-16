@@ -17,7 +17,7 @@
   const sauverReglages = () => ecrire('reglages', reglages);
 
   const COULEURS = [[0.60, 0.70, 0.79], [0.52, 0.76, 0.78], [0.58, 0.76, 0.60], [0.80, 0.63, 0.76], [0.86, 0.81, 0.55], [0.74, 0.74, 0.74]];
-  const VERSION = '1.13';
+  const VERSION = '1.14';
   const ROUGE = [0.87, 0.22, 0.16], ORANGE = [0.85, 0.3, 0.05, 1], LIMITE = 4500;
   const teinte = c => [c[0] * 0.5 + 0.49, c[1] * 0.5 + 0.34, c[2] * 0.5 + 0.2];
 
@@ -112,6 +112,16 @@
     aide: '<circle cx="16" cy="16" r="11"/><path d="M12.500 13a3.600 3.600 0 1 1 5.200 3.200c-1.100.600-1.700 1.300-1.700 2.600"/><circle cx="16" cy="22.500" r=".600"/>',
     licence: '<circle cx="16" cy="16" r="11"/><path d="M14 13.500a3 3 0 1 0 0 5M22 13.500a3 3 0 1 0 0 5"/>',
     /* laboratoire de physique */
+    sculpture: '<path d="M16 4c6 0 10 4.500 10 10 0 7-4 9-4 13H10c0-4-4-6-4-13C6 8.500 10 4 16 4z"/><path d="M12 11c1.500-1.500 3-2 4-2M19 14c1 .500 1.500 1.500 1.500 2.500"/>',
+    brtirer: '<path d="M16 28V11"/><path d="M10 17l6-6 6 6"/><path d="M5 28h22" opacity=".45"/>',
+    brgonfler: '<circle cx="16" cy="17" r="8"/><path d="M16 5v3M26 10l-2 2M6 10l2 2M16 29v-1"/>',
+    brlisser: '<path d="M4 20c5 0 5-7 10-7s5 7 10 7 4-4 4-4"/><path d="M4 25h24" opacity=".4"/>',
+    braplatir: '<path d="M5 14h22"/><path d="M8 20h16M11 25h10" opacity=".5"/><path d="M16 4v7"/>',
+    brpincer: '<path d="M16 5v22"/><path d="M9 26c3-5 3-11 0-16M23 26c-3-5-3-11 0-16"/>',
+    brdeplacer: '<circle cx="12" cy="16" r="6"/><path d="M19 16h8M23 12l4 4-4 4"/>',
+    symx: '<path d="M16 4v24" stroke-dasharray="3 3"/><path d="M12 10L5 16l7 6zM20 10l7 6-7 6z"/>',
+    symy: '<path d="M4 16h24" stroke-dasharray="3 3"/><path d="M10 12l6-7 6 7zM10 20l6 7 6-7z"/>',
+    symz: '<path d="M6 6l20 20" stroke-dasharray="3 3"/><circle cx="10" cy="20" r="4"/><circle cx="22" cy="12" r="4"/>',
     copier: '<rect x="11" y="4" width="16" height="20" rx="2"/><path d="M21 28H7a2 2 0 0 1-2-2V9"/>',
     couper: '<circle cx="8" cy="24" r="4"/><circle cx="24" cy="24" r="4"/><path d="M10.800 21.200L24 5M21.200 21.200L8 5"/>',
     coller: '<rect x="7" y="6" width="18" height="22" rx="2"/><path d="M12 6V4h8v2"/><path d="M11 14h10M11 19h10M11 24h6"/>',
@@ -152,6 +162,8 @@
   let ED = null; // le mode Édition d'un maillage (js/edition-ui.js), branché au démarrage
   const enEdition = o => !!(ED && ED.actif && o && ED.id === o.id);
   let cadreLabo = null;
+  let SCU = null; // la sculpture numérique (js/sculpture.js)
+  const enScu = () => !!(SCU && SCU.actif);
   let ESQ = null; // l'esquisse d'un profil tourné (js/esquisse.js)
   const enEsq = () => !!(ESQ && ESQ.actif);
   let LAB = null; // le laboratoire de physique (js/physique-ui.js) : il anime des copies des pièces, sans toucher au projet
@@ -514,6 +526,7 @@
       fant.push({ seg: [...h.haut, ...h.z, o.pos[0], o.pos[1], bb[0][2], ...h.r, h.xy[0], bb[0][1], bb[0][2], ...h.xy], c: [0.2, 0.25, 0.3, 0.5] });
       poig.push({ id: '__xy', p: h.xy, c: [0.14, 0.23, 0.37, 1], t: 17 }, { id: '__z', p: h.z, c: [0.17, 0.48, 0.24, 1], t: 15 }, { id: '__r', p: h.r, c: [0.49, 0.25, 0.6, 1], t: 15 });
     }
+    if (enScu()) { const d = SCU.decor(); for (const g of d.fant || []) fant.push(g); }
     if (enEsq()) { const d = ESQ.decor(); for (const g of d.fant || []) fant.push(g); for (const g of d.fins || []) fins.push(g); for (const q of d.poig || []) poig.push(q); }
     if (reglages.boite && analyse && !analyse.vide) {
       fant.push({ seg: boite(analyse.min, analyse.max), c: [0.04, 0.42, 0.49, 0.9] });
@@ -742,6 +755,7 @@
     if (ED) ED.controle();
     const p = $('proprietes'), haut = p.scrollTop; p.innerHTML = ''; rafr = [];
     const o = selO();
+    if (enScu()) { $('propSous').textContent = 'sculpture'; SCU.panneau(p, ui, bloc); p.scrollTop = haut; return; }
     if (enEsq()) { $('propSous').textContent = 'esquisse'; ESQ.panneau(p, ui, bloc); p.scrollTop = haut; return; }
     if (enLabo()) { $('propSous').textContent = 'laboratoire'; LAB.panneau(p, ui, bloc); p.scrollTop = haut; return; }
     if (mesure) {
@@ -840,7 +854,7 @@
   }
 
   /* ---------- ruban ---------- */
-  const ONGLETS = [['creer', 'Créer'], ['modifier', 'Modifier'], ['maillage', 'Maillage'], ['jeu', 'Jeu'], ['vue', 'Vue'], ['imprimer', 'Imprimer'], ['physique', 'Physique'], ['comprendre', 'Comprendre']];
+  const ONGLETS = [['creer', 'Créer'], ['modifier', 'Modifier'], ['maillage', 'Maillage'], ['sculpture', 'Sculpture'], ['jeu', 'Jeu'], ['vue', 'Vue'], ['imprimer', 'Imprimer'], ['physique', 'Physique'], ['comprendre', 'Comprendre']];
   const VUES = { iso: [-0.9, 0.5], face: [-Math.PI / 2, 0.0001], arriere: [Math.PI / 2, 0.0001], droite: [0, 0.0001], gauche: [Math.PI, 0.0001], dessus: [-Math.PI / 2, Math.PI / 2 - 0.001] };
   function allerVue(nom) {
     const [az, e1] = VUES[nom], c = cam3d(), a0 = c.az, e0 = c.el, t0 = performance.now();
@@ -865,6 +879,16 @@
         B(z, k, t.nom, () => prendreOutil(outil === k ? null : k), { actif: outil === k, titre: t.nom + ' — ' + t.methode + '. Clique ensuite sur le plateau.' });
       }
       B(G('Importer'), 'importe', 'Fichier STL', () => $('fichierSTL').click(), { titre: 'Insérer dans le projet une pièce venue d’un autre logiciel (fichier .stl)' });
+    } else if (onglet === 'sculpture' && enScu()) {
+      SCU.ruban(G, B);
+    } else if (onglet === 'sculpture') {
+      let z = G('Commencer');
+      B(z, 'sculpture', 'Nouvelle boule', () => app.sculpter(true), { titre: 'Poser une boule de « terre numérique » et entrer dans le mode Sculpture' });
+      B(z, 'brtirer', 'Sculpter la pièce', () => app.sculpter(false), { inactif: !o || !T[o.type].proto.sculptable, titre: 'Entrer dans le mode Sculpture avec la sculpture choisie' });
+      z = G('Finesse de la nouvelle boule');
+      for (const [n, lib] of [[3, 'Grosse maille'], [4, 'Normale'], [5, 'Fine']]) B(z, 'maillage', lib, () => { reglages.sculptNiv = n; sauverReglages(); ruban(); }, { actif: (reglages.sculptNiv || 4) === n, titre: ['1 280', '5 120', '20 480'][n - 3] + ' triangles' });
+      z = G('Comprendre');
+      B(z, 'livre', 'La méthode', () => texte('Sculpture numérique', T.sculpture.proto.comprendre));
     } else if (onglet === 'jeu' && enEsq()) {
       ESQ.ruban(G, B);
     } else if (onglet === 'jeu') {
@@ -984,7 +1008,8 @@
     const o = selO();
     const ct = ED && ED.actif ? ED.consigne() : '';
     const mi = mesureInfo();
-    if (enEsq()) { $('etMessage').textContent = ESQ.message(); }
+    if (enScu()) { $('etMessage').textContent = SCU.message(); }
+    else if (enEsq()) { $('etMessage').textContent = ESQ.message(); }
     else if (mesure) { $('etMessage').textContent = mi ? 'Mesure : ' + nb(mi.d, 2) + ' mm (X ' + nb(mi.dx, 2) + ' · Y ' + nb(mi.dy, 2) + ' · Z ' + nb(mi.dz, 2) + ') — clique pour une nouvelle mesure · Échap : quitter' : mesure.a ? 'Mesure : clique le second point' : 'Mesure : clique le premier point (il s’accroche au sommet le plus proche)'; }
     else $('etMessage').textContent = enLabo() ? LAB.message() : ED && ED.actif ? ED.message() : outil ? 'Clique sur le plateau (ou sur un élément) pour poser : ' + T[outil].nom + ' — Échap pour annuler'
       : o ? '« ' + o.nom + ' » sélectionné — poignée bleue : déplacer · verte : monter · violette : tourner · Suppr : supprimer'
@@ -1080,6 +1105,9 @@
     if (o) { const i = inst(o); if (i.clic && (h || o.type === 'voxels')) return i.clic(rayonLocal(o, r), ev); }
     if (!h && sel !== null) selectionner(null);
   };
+  vue.surPinceauDebut = (r, ev) => enScu() && SCU.debut(r, ev);
+  vue.surPinceauGlisse = (r, ev) => { if (enScu()) SCU.glisse(r, ev); };
+  vue.surPinceauFin = () => { if (enScu()) SCU.fin(); };
   vue.surSurvol = (r, ev) => {
     if (r.ortho && Math.abs(r.d[2]) < 0.5) { // vue de face, de côté ou section : on lit une cote horizontale et la hauteur
       const q = M.rayonPlan(r, [0, 0, 0], r.d);
@@ -1088,6 +1116,7 @@
       const p = M.rayonPlan(r, [0, 0, 0], [0, 0, 1]);
       $('etSouris').textContent = p && r.d[2] < 0 ? 'X ' + nb(p[0], 0) + ' · Y ' + nb(p[1], 0) + ' mm' : '';
     }
+    if (enScu()) return SCU.survolSouris(r, ev);
     if (enEsq()) return ESQ.survolSouris(r, ev);
     if (enLabo()) return;
     if (mesure) {
@@ -1346,6 +1375,7 @@
 <p><b>L’onglet Jeu.</b> Tous les outils d’une <b>pièce de jeu</b> (pion, tour, cavalier, fou, dame, roi) réunis au même endroit, dans l’ordre du travail : <b>Tourner la pièce</b> (profil tourné, révolution), <b>Ajouter</b> ce qui ne tourne pas (pavé, cylindre, sphère, prisme), <b>Creuser</b> (plein ou perçage), <b>Répéter</b> (en cercle, en ligne), <b>Mesurer</b> (mesure et boîte englobante), <b>Finir</b> (poser, centrer, fusionner, exporter en STL) et <b>Modèle</b> (le jeu d’échecs d’exemple, la méthode du tournage). Ce sont les mêmes outils que dans les autres onglets : rien de nouveau à apprendre, tout est simplement rassemblé.</p>
 <p><b>Mesurer.</b> Onglet <b>Jeu</b> ou <b>Vue</b>, bouton <b>Mesurer</b> : clique <b>deux points</b> dans la vue. Chaque point s’<b>accroche au sommet</b> le plus proche de la facette visée ; sinon il se pose à l’endroit cliqué, ou sur le plateau. La <b>distance</b>, les <b>écarts X, Y et Z</b> et la distance <b>à plat</b> s’affichent dans Propriétés et dans la barre du bas ; dans la vue, un trait relie les deux points et un escalier fin montre les trois écarts. Un nouveau clic recommence une mesure, <kbd>Échap</kbd> quitte l’outil.</p>
 <p><b>Boîte englobante.</b> Même groupe, bouton <b>Boîte englobante</b> : il montre ou cache la plus petite boîte qui contient toute la pièce, avec ses <b>trois cotes</b> (largeur, profondeur, hauteur). C’est l’<b>encombrement</b> : ce qu’il faut connaître pour savoir si la pièce entre dans l’imprimante, dans une boîte de jeu, ou à côté de ses voisines.</p>
+<p><b>Sculpter.</b> Onglet <b>Sculpture</b>, bouton <b>Nouvelle boule</b> : une boule de « terre numérique » arrive sur le plateau et le mode Sculpture s’ouvre. <b>Glisse sur la pièce pour la déformer, glisse à côté pour tourner la vue.</b> Six brosses : <b>Tirer</b> (sortir la matière), <b>Gonfler</b>, <b>Lisser</b>, <b>Aplatir</b>, <b>Pincer</b> (faire une arête) et <b>Déplacer</b> (tirer une zone comme avec le pouce) — touches <kbd>1</kbd> à <kbd>6</kbd>. <kbd>Maj</kbd> lisse tant qu’on l’appuie, <kbd>Alt</kbd> creuse au lieu de sortir, <kbd>[</kbd> et <kbd>]</kbd> changent la taille du pinceau. La <b>symétrie</b> refait le même geste de l’autre côté : indispensable pour un visage ou un animal. <kbd>Échap</kbd> quitte.</p>
 <p><b>Dessiner un profil (esquisse).</b> Onglet <b>Jeu</b>, bouton <b>Dessiner un profil</b> : on travaille sur un <b>plan vertical</b>, comme sur une feuille. On trace d’abord l’<b>axe de rotation</b> — deux clics, où l’on veut, droit ou penché — puis les points du <b>profil</b>, tous du même côté de l’axe. Avant chaque point, on choisit dans le ruban comment il sera relié au précédent : <b>droite</b>, <b>arc</b>, <b>demi-cercle</b>, <b>arc par 3 points</b> (on clique d’abord le point du milieu) ou <b>spline</b>. La pièce se construit sous les yeux à chaque clic.</p>
 <p><b>Les clics s’accrochent.</b> Sur une pièce déjà posée, le point se colle au <b>sommet</b> le plus proche (repère vert) : c’est ainsi qu’on pose une pièce exactement sur une autre. Près de l’axe, il se colle à l’<b>axe</b> (repère bleu) pour fermer le profil. Ailleurs il se pose sur la <b>grille</b>, au pas choisi (0,5 · 1 · 5 mm), ou librement. L’axe peut aussi être <b>repris d’une autre pièce</b> : on la choisit dans la liste et l’esquisse prend son axe de révolution. <kbd>Suppr</kbd> efface le dernier point, <kbd>Entrée</kbd> termine, <kbd>Échap</kbd> aussi. Le plan de travail se choisit : de face, de côté, ou tourné d’un angle.</p>
 <p><b>Tourner une pièce (profil tourné).</b> Onglets <b>Jeu</b> et <b>Créer</b>, groupe <b>Tournage</b> : le profil <b>passe par les points</b> que tu poses, ce qui permet de lire les cotes directement. Tire les points dans la vue, ou tape le rayon et la cote dans <b>Propriétés</b>. Chaque segment se trace comme dans une esquisse de CAO : <b>droite</b>, <b>arc de cercle</b> (réglé par son bombé), <b>demi-cercle</b> (qui le reste quand on bouge les points), <b>arc par 3 points</b> (on attrape le point violet dans la vue) ou <b>spline</b>. Entre deux droites, un sommet peut recevoir un <b>congé</b>. On choisit l’<b>axe de révolution</b> — vertical, ou couché en X ou en Y — et l’<b>épaisseur de la peau</b> : au-delà de 0, la pièce devient une <b>coque</b> de cette épaisseur, ouverte par le dessous, bien plus légère et bien plus rapide à imprimer. Sans peau, l’<b>évidement sous la base</b> creuse un simple logement, pour alléger ou coller un feutre. C’est la méthode des pieds, des boutons, des barreaux — et des pièces de jeu : pion, tour, fou, dame, roi.</p>
@@ -1396,12 +1426,13 @@
   window.addEventListener('keydown', e => {
     const saisie = /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName), k = e.key.toLowerCase();
     if (!saisie && !document.querySelector('.voile.ouvert') && !menu.classList.contains('ouvert')) {
+      if (enScu() && !e.ctrlKey && !e.metaKey && SCU.touche(e)) { e.preventDefault(); return; }
       if (enEsq() && !e.ctrlKey && !e.metaKey && ESQ.touche(e)) { e.preventDefault(); return; }
       if (enLabo() && !e.ctrlKey && !e.metaKey && LAB.touche(e)) { e.preventDefault(); return; }
       if (ED && ED.actif && ED.touche(e)) { e.preventDefault(); return; }
       if (e.key === 'Tab' && !e.ctrlKey && !e.altKey && selO() && !enLabo()) { e.preventDefault(); ED.entrer(); return; }
     }
-    if (e.key === 'Escape') { if (menu.classList.contains('ouvert')) return fermerMenu(); if (document.querySelector('.voile.ouvert:not(#fenAccueil)')) return fermerFenetres(); if (enEsq()) return; if (mesure) return prendreMesure(false); if (outil) return prendreOutil(null); if (sel !== null && !saisie) selectionner(null); return; }
+    if (e.key === 'Escape') { if (menu.classList.contains('ouvert')) return fermerMenu(); if (document.querySelector('.voile.ouvert:not(#fenAccueil)')) return fermerFenetres(); if (enScu()) return SCU.sortir(); if (enEsq()) return; if (mesure) return prendreMesure(false); if (outil) return prendreOutil(null); if (sel !== null && !saisie) selectionner(null); return; }
     if (saisie || document.querySelector('.voile.ouvert')) return;
     if ((e.ctrlKey || e.metaKey) && k === 'z') { e.preventDefault(); annuler(); }
     else if ((e.ctrlKey || e.metaKey) && k === 'y') { e.preventDefault(); retablir(); }
@@ -1432,6 +1463,7 @@
     ['Subdivision de surface', 'Subdivision', 'Une cage grossière adoucie par le calcul', 'Formes organiques, poignées', 'Cotes précises', 'Blender, Maya, 3ds Max'],
     ['Surfaces implicites', 'Boules, Gyroïde', 'Une formule qui dit « dedans » ou « dehors »', 'Formes qui fusionnent, treillis', 'Arêtes vives', 'nTop, métaballes de Blender'],
     ['Volumique (voxels)', 'Voxels', 'Des petits cubes pleins ou vides', 'Volumes scannés, sculpture par blocs', 'Courbes en escalier', 'MagicaVoxel, imagerie médicale'],
+    ['Sculpture numérique', 'Sculpture (onglet Sculpture)', 'De la matière poussée au pinceau sur un maillage dense', 'Personnages, créatures, reliefs, bijoux', 'Tout ce qui demande des cotes', 'ZBrush, Blender (mode Sculpture), Nomad Sculpt'],
     ['Paramétrique', 'Équerre, Boîte, Roue dentée, Vis, Écrou', 'Des cotes, des relations, un arbre de construction', 'Pièces mécaniques, familles de pièces', 'Demande de prévoir la construction', 'SolidWorks, Onshape, FreeCAD, Revit']
   ];
   $('tableComparer').innerHTML = '<thead><tr><th>Méthode</th><th>Outils du ruban</th><th>On décrit la pièce par…</th><th>Idéale pour</th><th>Moins à l’aise pour</th><th>Vrais logiciels</th></tr></thead><tbody>' + COMPARER.map(l => '<tr>' + l.map(c => '<td>' + c + '</td>').join('') + '</tr>').join('') + '</tbody>';
@@ -1567,6 +1599,25 @@
     vueDePlan: pl => { const k = pl === 'cote' ? 'droite' : 'face'; if (vues.types[vue.active] !== k) choisirVue(vue.active, k); }
   });
   app.esquisse = ESQ;
+
+  /* ---------- la sculpture numérique ---------- */
+  SCU = ME.creerSculpture({
+    app, nb, obj, cache, rayonLocal, dire, tout, ruban, cadrer: () => app.cadrer(true),
+    choisir: id => { sel = id; }, setOnglet: k => { onglet = k; },
+    valider: r => app.valider(r), panneau: () => app.panneau(), redessiner: () => app.majDecor(),
+    echelle: o => { const e = o.ech || [1, 1, 1]; return (e[0] + e[1] + e[2]) / 3 || 1; }
+  });
+  app.sculpture = SCU;
+  app.sculpter = function (neuf) {
+    if (ED && ED.actif) ED.sortir(true); if (enLabo()) LAB.fermer(); if (enEsq()) ESQ.sortir(true); if (mesure) prendreMesure(false);
+    let o = selO();
+    if (neuf || !o || !T[o.type].proto.sculptable) {
+      o = creer('sculpture', [0, 0, 0]);
+      o.etat = Object.assign(ME.icosphere(25, reglages.sculptNiv || 4), { rev: 0 });
+      sel = o.id; app.valider();
+    }
+    SCU.entrer(o);
+  };
   app.esquisser = function (neuf) {
     if (ED && ED.actif) ED.sortir(true); if (enLabo()) LAB.fermer(); if (mesure) prendreMesure(false);
     let o = selO();
