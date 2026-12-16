@@ -7,7 +7,8 @@
   'use strict';
   ME.creerSculpture = function (api) {
     const M = ME.M, V = ME.V;
-    const S = { actif: false, id: null, brosse: 'tirer', rayon: 10, force: 40, sym: { x: true, y: false, z: false }, survol: null, trace: 0 };
+    const S = { actif: false, id: null, brosse: 'tirer', rayon: 10, force: 40, sym: { x: true, y: false, z: false }, survol: null, trace: 0, dyn: true, detail: 2, plein: false };
+    const MAX_TRI = 100000;                                   // au-delà, on arrête d'ajouter de la matière
     const BROSSES = [
       ['tirer', 'Tirer', 'Sort la matière vers l’extérieur. Alt : creuse.'],
       ['gonfler', 'Gonfler', 'Pousse chaque sommet selon sa propre normale : la forme enfle.'],
@@ -48,6 +49,52 @@
       return n;
     }
 
+    /* ---------- la subdivision locale : de la matière ajoutée là où elle manque ----------
+       Sous le pinceau, toute arête plus longue que le « détail » est coupée en deux. Le point du milieu
+       est PARTAGÉ par les deux triangles voisins : pas de fente, le maillage reste étanche. Un triangle
+       dont 1, 2 ou 3 arêtes sont coupées devient 2, 3 ou 4 triangles. */
+    function raffiner(e, p, R, detail) {
+      const v = e.v, f = e.f, d2 = detail * detail, Rz = (R + detail) * (R + detail);
+      if (f.length / 3 >= MAX_TRI) { if (!S.plein) { S.plein = true; api.dire('La sculpture a atteint ' + MAX_TRI.toLocaleString('fr-FR') + ' triangles : elle ne s’affine plus. Augmente la finesse du détail pour continuer.', true); } return false; }
+      const cle = (a, b) => a < b ? a * 1e7 + b : b * 1e7 + a, marques = new Set();
+      const loin = (i, q) => { const dx = v[i * 3] - q[0], dy = v[i * 3 + 1] - q[1], dz = v[i * 3 + 2] - q[2]; return dx * dx + dy * dy + dz * dz; };
+      const long2 = (a, b) => { const dx = v[a * 3] - v[b * 3], dy = v[a * 3 + 1] - v[b * 3 + 1], dz = v[a * 3 + 2] - v[b * 3 + 2]; return dx * dx + dy * dy + dz * dz; };
+      for (let t = 0; t < f.length; t += 3) {
+        const a = f[t], b = f[t + 1], c = f[t + 2];
+        if (loin(a, p) > Rz && loin(b, p) > Rz && loin(c, p) > Rz) continue;    // triangle hors du pinceau
+        if (long2(a, b) > d2) marques.add(cle(a, b));
+        if (long2(b, c) > d2) marques.add(cle(b, c));
+        if (long2(c, a) > d2) marques.add(cle(c, a));
+      }
+      if (!marques.size) return false;
+      /* les points du milieu, un par arête coupée */
+      const mil = new Map();
+      for (const k of marques) {
+        const a = Math.floor(k / 1e7), b = k % 1e7, i = v.length / 3;
+        v.push((v[a * 3] + v[b * 3]) / 2, (v[a * 3 + 1] + v[b * 3 + 1]) / 2, (v[a * 3 + 2] + v[b * 3 + 2]) / 2);
+        mil.set(k, i);
+      }
+      const g = [];
+      for (let t = 0; t < f.length; t += 3) {
+        const a = f[t], b = f[t + 1], c = f[t + 2];
+        const ab = mil.get(cle(a, b)), bc = mil.get(cle(b, c)), ca = mil.get(cle(c, a));
+        const n = (ab !== undefined) + (bc !== undefined) + (ca !== undefined);
+        if (n === 0) { g.push(a, b, c); continue; }
+        if (n === 3) { g.push(a, ab, ca, b, bc, ab, c, ca, bc, ab, bc, ca); continue; }
+        if (n === 1) {
+          if (ab !== undefined) g.push(a, ab, c, ab, b, c);
+          else if (bc !== undefined) g.push(b, bc, a, bc, c, a);
+          else g.push(c, ca, b, ca, a, b);
+          continue;
+        }
+        if (ab !== undefined && bc !== undefined) g.push(b, bc, ab, a, ab, bc, a, bc, c);
+        else if (bc !== undefined && ca !== undefined) g.push(c, ca, bc, b, bc, ca, b, ca, a);
+        else g.push(a, ab, ca, c, ca, ab, c, ab, b);
+      }
+      e.f = g;
+      return true;
+    }
+
     /* ---------- un coup de pinceau ----------
        p : le centre, dans le repère de la pièce ; nrm : la normale de la surface touchée ;
        dir : le déplacement du geste (brosse Déplacer). */
@@ -82,15 +129,23 @@
       }
       return bouge;
     }
+    /* les points images d'un point, par les plans de symétrie demandés */
+    function pointsSym(p) {
+      const axes = [S.sym.x && 0, S.sym.y && 1, S.sym.z && 2].filter(x => x !== false), out = [];
+      for (let m = 1; m < (1 << axes.length); m++) {
+        const q = p.slice();
+        axes.forEach((a, i) => { if (m & (1 << i)) q[a] = -q[a]; });
+        out.push(q);
+      }
+      return out;
+    }
     /* le même coup, répété de l'autre côté des plans de symétrie demandés */
     function coup(e, p, nrm, R, k, brosse, dir) {
       let bouge = toucher(e, p, nrm, R, k, brosse, dir);
       const axes = [S.sym.x && 0, S.sym.y && 1, S.sym.z && 2].filter(x => x !== false);
-      const combi = [];
-      for (let m = 1; m < (1 << axes.length); m++) combi.push(axes.filter((a, i) => m & (1 << i)));
-      for (const c of combi) {
+      for (let m = 1; m < (1 << axes.length); m++) {
         const q = p.slice(), nn = nrm.slice(), dd = dir ? dir.slice() : null;
-        for (const a of c) { q[a] = -q[a]; nn[a] = -nn[a]; if (dd) dd[a] = -dd[a]; }
+        axes.forEach((a, i) => { if (m & (1 << i)) { q[a] = -q[a]; nn[a] = -nn[a]; if (dd) dd[a] = -dd[a]; } });
         bouge = toucher(e, q, nn, R, k, brosse, dd) || bouge;
       }
       return bouge;
@@ -99,7 +154,7 @@
     /* ---------- entrer, sortir ---------- */
     S.entrer = function (o) {
       if (!o || !ME.TYPES[o.type].proto.sculptable) return api.dire('Choisis une sculpture, ou démarre-en une (onglet Sculpture).', true);
-      S.actif = true; S.id = o.id; S.survol = null;
+      S.actif = true; S.id = o.id; S.survol = null; S.plein = false;
       api.choisir(o.id); api.setOnglet('sculpture'); api.tout(); if (api.cadrer) api.cadrer();
       api.dire('Glisse SUR la pièce pour sculpter, à côté pour tourner la vue. Maj : lisser · Alt : creuser · [ et ] : taille.');
     };
@@ -139,7 +194,13 @@
         dir = V.sub(hl.p, S.dernier); S.dernier = hl.p.slice();
         if (V.len(dir) < 1e-6) return;
       }
-      if (coup(e, hl.p, hl.n, R, k, br, dir)) {
+      let bouge = false;
+      if (S.dyn && br !== 'lisser' && br !== 'aplatir') {
+        const det = Math.max(0.3, Math.min(S.detail, R));
+        bouge = raffiner(e, hl.p, R, det);
+        for (const q of pointsSym(hl.p)) bouge = raffiner(e, q, R, det) || bouge;
+      }
+      if (coup(e, hl.p, hl.n, R, k, br, dir) || bouge) {
         e.rev = (e.rev || 0) + 1; S.trace++;
         api.app.maj(true);
       }
@@ -201,6 +262,14 @@
       ui.info(b, '<b>' + br[1] + '</b> — ' + br[2]);
       ui.curseur(b, { nom: 'Taille du pinceau', obj: S, cle: 'rayon', min: 1, max: 80, pas: 0.5, unite: 'mm', sansMaj: true, apres: () => api.redessiner() });
       ui.curseur(b, { nom: 'Force', obj: S, cle: 'force', min: 2, max: 100, pas: 2, unite: '%', sansMaj: true });
+      ui.titre(b, 'Détail');
+      const cd = document.createElement('label'); cd.className = 'case';
+      const ic = document.createElement('input'); ic.type = 'checkbox'; ic.checked = S.dyn;
+      ic.addEventListener('change', () => { S.dyn = ic.checked; api.panneau(); api.ruban(); });
+      const sp = document.createElement('span'); sp.textContent = 'Ajouter de la matière en sculptant';
+      cd.append(ic, sp); b.appendChild(cd);
+      if (S.dyn) ui.curseur(b, { nom: 'Finesse du détail', obj: S, cle: 'detail', min: 0.4, max: 8, pas: 0.2, unite: 'mm', sansMaj: true, aide: 'La taille des plus petits triangles. Plus c’est fin, plus la sculpture tient le détail — et plus le fichier est lourd.' });
+      else ui.aide(b, 'Sans cette option, le maillage garde ses triangles de départ : une zone très étirée finit par manquer de matière.');
       ui.titre(b, 'Symétrie');
       const r = ui.bloc(b, 'rangee');
       for (const [a, nom] of [['x', 'Gauche-droite (X)'], ['y', 'Avant-arrière (Y)'], ['z', 'Haut-bas (Z)']]) {
@@ -233,6 +302,10 @@
       B(z, 'reduire', 'Plus petit', () => { S.rayon = Math.max(1, Math.round(S.rayon / 1.25 * 10) / 10); api.panneau(); api.redessiner(); api.ruban(); }, { touche: '[' });
       B(z, 'agrandir', 'Plus gros', () => { S.rayon = Math.min(80, Math.round(S.rayon * 1.25 * 10) / 10); api.panneau(); api.redessiner(); api.ruban(); }, { touche: ']' });
       B(z, 'brlisser', 'Lisser tout', () => lisserTout(), { titre: 'Adoucir toute la pièce d’un coup' });
+      z = G('Détail');
+      B(z, 'detail', 'Détail dynamique', () => { S.dyn = !S.dyn; api.ruban(); api.panneau(); }, { actif: S.dyn, titre: 'Recouper tout seul les triangles trop étirés sous le pinceau : la matière reste fine là où on sculpte' });
+      B(z, 'reduire', 'Détail plus fin', () => { S.detail = Math.max(0.4, Math.round(S.detail / 1.4 * 10) / 10); api.panneau(); api.ruban(); }, { inactif: !S.dyn });
+      B(z, 'agrandir', 'Détail plus gros', () => { S.detail = Math.min(8, Math.round(S.detail * 1.4 * 10) / 10); api.panneau(); api.ruban(); }, { inactif: !S.dyn });
       z = G('Symétrie');
       for (const [a, nom] of [['x', 'X'], ['y', 'Y'], ['z', 'Z']]) B(z, 'sym' + a, nom, () => { S.sym[a] = !S.sym[a]; api.ruban(); api.redessiner(); }, { actif: S.sym[a], titre: 'Refaire le même geste de l’autre côté du plan ' + a.toUpperCase() });
       z = G('Sculpture');
@@ -240,7 +313,7 @@
     };
     S.message = () => {
       const br = BROSSES.find(x => x[0] === S.brosse) || BROSSES[0];
-      return 'Sculpture — ' + br[1] + ' · pinceau ' + api.nb(S.rayon, 1) + ' mm, force ' + S.force + ' % · glisse sur la pièce pour sculpter, à côté pour tourner · Maj : lisser · Alt : creuser';
+      return 'Sculpture — ' + br[1] + ' · pinceau ' + api.nb(S.rayon, 1) + ' mm, force ' + S.force + ' %' + (S.dyn ? ' · détail ' + api.nb(S.detail, 1) + ' mm' : '') + ' · glisse sur la pièce pour sculpter, à côté pour tourner · Maj : lisser · Alt : creuser';
     };
     return S;
   };

@@ -112,6 +112,7 @@
     },
     comprendre: `
 <p><b>Le principe.</b> On ne donne pas de cotes : on <b>pousse la matière</b> avec un pinceau, comme sur de la terre ou de la cire. Le maillage est <b>dense</b> — des milliers de petits triangles — et le pinceau déplace tous les sommets qui se trouvent sous lui, d’autant plus fort qu’ils sont près du centre.</p>
+<p><b>Le détail dynamique.</b> Au départ la boule a ses triangles ; si on tire une longue pointe, ils s’étirent et la matière manque. Le détail dynamique <b>recoupe en deux</b> toute arête devenue plus longue que la finesse demandée, mais seulement <b>sous le pinceau</b>. Le point du milieu est partagé par les deux triangles voisins : aucune fente ne s’ouvre, la pièce reste étanche et imprimable. C’est le <i>dynamesh</i> des logiciels de sculpture.</p>
 <p><b>Les brosses.</b> <i>Tirer</i> et <i>Creuser</i> sortent ou rentrent la matière le long de la normale ; <i>Gonfler</i> pousse chaque sommet selon sa propre normale (la forme enfle) ; <i>Lisser</i> ramène chaque sommet vers la moyenne de ses voisins ; <i>Aplatir</i> ramène tout vers un plan ; <i>Pincer</i> resserre la matière vers le centre du pinceau, pour faire une arête ; <i>Déplacer</i> tire une zone entière comme avec le pouce.</p>
 <p><b>La symétrie</b> refait le même geste de l’autre côté : indispensable pour un visage, un animal, une pièce symétrique.</p>
 <p><b>Points forts.</b> Rapide, intuitif, sans aucun calcul : on voit tout de suite ce qu’on fait. C’est ainsi que se modèlent les personnages, les créatures, les bijoux, les reliefs.</p>
